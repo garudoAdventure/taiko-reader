@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildTimeline, xAt, absTick } from '../src/model/timing.js';
+import { STRIP, visibleMeasures, hitTest } from '../src/ui/geometry.js';
+
+const chart = () => ({
+  measures: [
+    { beats: 4, grid: 4, gogo: false, notes: [{ t: 48, type: 'd' }] },
+    { beats: 4, grid: 4, gogo: false, notes: [] },
+  ],
+  events: [{ m: 0, t: 0, bpm: 120, hs: 1 }], spans: [],
+});
+const laneY = (STRIP.lane[0] + STRIP.lane[1]) / 2;
+
+test('visibleMeasures：2 小節、ppb 20、even', () => {
+  const tl = buildTimeline(chart());
+  assert.deepEqual(visibleMeasures(tl, 0, 100, 'even', 20), { m0: 0, m1: 1 });
+  assert.deepEqual(visibleMeasures(tl, 90, 100, 'even', 20), { m0: 1, m1: 1 });
+});
+
+test('hitTest：音符中心右方 15px 仍命中', () => {
+  const c = chart(), tl = buildTimeline(c);
+  const cx = xAt(tl, absTick(tl, 0, 48), 'even', 20);
+  assert.deepEqual(hitTest(c, tl, cx + 15, laneY, 'even', 20), { kind: 'note', m: 0, t: 48 });
+});
+
+test('hitTest：小節號碼列', () => {
+  const c = chart(), tl = buildTimeline(c);
+  assert.deepEqual(hitTest(c, tl, 100, 10, 'even', 20), { kind: 'number', m: 1 });
+});
+
+test('hitTest：空軌道回傳對齊格子的 lane', () => {
+  const c = chart(), tl = buildTimeline(c);
+  // 第 1 小節從 x=80；每 tick = 20/48 px；tick 100 → grid 4（步長 12）對齊到 96
+  assert.deepEqual(hitTest(c, tl, 80 + 100 * 20 / 48, laneY, 'even', 20), { kind: 'lane', m: 1, t: 96 });
+  assert.equal(hitTest(c, tl, 9999, laneY, 'even', 20), null);
+});
