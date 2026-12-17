@@ -1,0 +1,106 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  RANGE_COLORS, STATUSES, makeMeasureNote, makeRange, cycleHand, pruneHands,
+  clampRanges, filterPractice, makeLog, summarizeLogs,
+} from '../src/model/annotations.js';
+
+const mkChart = (measures) => ({ measures });
+const m = (notes, grid = 4) => ({ beats: 4, grid, gogo: false, notes });
+
+test('常數', () => {
+  assert.deepEqual(RANGE_COLORS, ['#9b7bff', '#ff8a00', '#2fbf71', '#3fa7ff', '#ff5fa2']);
+  assert.deepEqual(STATUSES, ['todo', 'doing', 'done']);
+});
+
+test('makeMeasureNote', () => {
+  const n = makeMeasureNote('s1', 3, '注意');
+  assert.equal(n.kind, 'mnote');
+  assert.equal(n.songId, 's1');
+  assert.equal(n.m, 3);
+  assert.equal(n.text, '注意');
+  assert.match(n.updatedAt, /^\d{4}-\d\d-\d\d \d\d:\d\d$/);
+  assert.ok(n.id);
+});
+
+test('makeRange 自動排序', () => {
+  const r = makeRange('s', 7, 3, { color: RANGE_COLORS[0], text: 'x', practice: true });
+  assert.equal(r.m0, 3);
+  assert.equal(r.m1, 7);
+  assert.equal(r.status, 'todo');
+  assert.equal(r.kind, 'range');
+  assert.equal(r.practice, true);
+  assert.ok(r.updatedAt);
+});
+
+test('cycleHand 三次後無該 t', () => {
+  let d = cycleHand(null, 's', 2, 12);
+  assert.equal(d.id, 's-h2');
+  assert.equal(d.kind, 'hands');
+  assert.deepEqual(d.map, { 12: 'L' });
+  d = cycleHand(d, 's', 2, 12);
+  assert.deepEqual(d.map, { 12: 'R' });
+  d = cycleHand(d, 's', 2, 12);
+  assert.deepEqual(d.map, {});
+});
+
+test('cycleHand 不修改輸入、保留其他 t', () => {
+  const d0 = { id: 's-h0', songId: 's', kind: 'hands', m: 0, map: { 0: 'L' } };
+  const d1 = cycleHand(d0, 's', 0, 12);
+  assert.deepEqual(d0.map, { 0: 'L' });
+  assert.deepEqual(d1.map, { 0: 'L', 12: 'L' });
+});
+
+test('pruneHands 刪掉沒有音符的 t 與不存在小節', () => {
+  const chart = mkChart([m([{ t: 0, type: 'd' }]), m([]), m([])]);
+  const docs = [
+    { id: 's-h0', songId: 's', kind: 'hands', m: 0, map: { 0: 'L', 12: 'R' } },
+    { id: 's-h5', songId: 's', kind: 'hands', m: 5, map: { 0: 'L' } },
+  ];
+  const out = pruneHands(docs, chart);
+  assert.equal(out.length, 2);
+  assert.deepEqual(out.find((d) => d.m === 0).map, { 0: 'L' });
+  assert.deepEqual(out.find((d) => d.m === 5).map, {});
+});
+
+test('pruneHands 格子改變但音符位置不變時不回傳', () => {
+  const chart = mkChart([m([{ t: 0, type: 'd' }, { t: 24, type: 'k' }], 8)]);
+  const docs = [{ id: 's-h0', songId: 's', kind: 'hands', m: 0, map: { 0: 'L', 24: 'R' } }];
+  assert.deepEqual(pruneHands(docs, chart), []);
+});
+
+test('clampRanges', () => {
+  const out = clampRanges([{ m0: 1, m1: 9 }, { m0: 0, m1: 2 }], 5);
+  assert.equal(out[0].outOfRange, true);
+  assert.equal(out[1].outOfRange, false);
+});
+
+test('filterPractice 篩選並排序', () => {
+  const rs = [
+    { id: 'a', m0: 5, practice: true, status: 'todo' },
+    { id: 'b', m0: 1, practice: true, status: 'done' },
+    { id: 'c', m0: 3, practice: false, status: 'todo' },
+    { id: 'd', m0: 2, practice: true, status: 'todo' },
+  ];
+  assert.deepEqual(filterPractice(rs, 'todo').map((r) => r.id), ['d', 'a']);
+  assert.deepEqual(filterPractice(rs, 'all').map((r) => r.id), ['b', 'd', 'a']);
+  assert.deepEqual(filterPractice(rs, 'done').map((r) => r.id), ['b']);
+});
+
+test('makeLog 與 summarizeLogs', () => {
+  const l = makeLog('s', 'r', true);
+  assert.equal(l.memo, '');
+  assert.equal(l.ok, true);
+  assert.match(l.at, /^\d{4}-\d\d-\d\d \d\d:\d\d$/);
+  const logs = [
+    { rangeId: 'r', ok: true, at: '2026-01-02 10:00' },
+    { rangeId: 'r', ok: false, at: '2026-01-03 09:00' },
+    { rangeId: 'x', ok: true, at: '2027-01-01 09:00' },
+    { rangeId: 'r', ok: true, at: '2026-01-01 10:00' },
+  ];
+  const s = summarizeLogs(logs, 'r');
+  assert.equal(s.count, 3);
+  assert.equal(s.okCount, 2);
+  assert.equal(s.last.at, '2026-01-03 09:00');
+  assert.deepEqual(summarizeLogs([], 'r'), { count: 0, okCount: 0, last: null });
+});
