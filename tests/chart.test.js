@@ -12,3 +12,15 @@ test('validateChart 缺 BPM 報錯', () => { const c = two(); c.events = [{ m:0,
   assert.ok(validateChart(c).length > 0); assert.deepEqual(validateChart(two()), []); });
 test('validateChart 音符超出小節報錯', () => { const c = two(); c.measures[0].notes = [{ t: 4*48, type: 'd' }];
   assert.ok(validateChart(c).length > 0); });
+test('validateChart 缺 notes 不拋錯而是報錯', () => { const c = two(); delete c.measures[0].notes;
+  assert.doesNotThrow(() => validateChart(c)); assert.ok(validateChart(c).length > 0); });
+test('validateChart 未知音符種類報錯', () => { const c = two(); c.measures[0].notes = [{ t: 0, type: 'x' }];
+  assert.ok(validateChart(c).length > 0); });
+test('validateChart 同小節重複 t 報錯', () => { const c = two(); c.measures[0].notes = [{ t: 0, type: 'd' }, { t: 0, type: 'k' }];
+  assert.ok(validateChart(c).length > 0); });
+test('validateChart beats 必須 > 0', () => { for (const b of [0, -1, NaN, undefined]) { const c = two(); c.measures[0].beats = b;
+  assert.ok(validateChart(c).length > 0, String(b)); } });
+test('validateChart 非陣列的 measures/events/spans 不拋錯', () => {
+  for (const k of ['measures', 'events', 'spans']) { const c = two(); c[k] = 'oops';
+    assert.doesNotThrow(() => validateChart(c)); assert.ok(validateChart(c).length > 0, k); }
+  assert.ok(validateChart(null).length > 0); });

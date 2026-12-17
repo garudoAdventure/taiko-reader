@@ -61,17 +61,35 @@ export function cycleNote(chart, m, t) {
 
 export function validateChart(chart) {
   const errors = [];
-  if (!chart.measures || chart.measures.length === 0) errors.push('譜面沒有任何小節');
-  const first = chart.events?.[0];
-  if (!first || first.m !== 0 || first.t !== 0) errors.push('缺少第 1 小節開頭的事件');
+  if (!chart || typeof chart !== 'object') return ['譜面格式不正確'];
+  const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  if (!Array.isArray(chart.measures) || chart.measures.length === 0) errors.push('譜面沒有任何小節');
+  if (chart.events !== undefined && !Array.isArray(chart.events)) errors.push('事件清單格式不正確');
+  if (chart.spans !== undefined && !Array.isArray(chart.spans)) errors.push('長條清單格式不正確');
+  const first = Array.isArray(chart.events) ? chart.events[0] : undefined;
+  if (!isObj(first) || first.m !== 0 || first.t !== 0) errors.push('缺少第 1 小節開頭的事件');
   else if (!(first.bpm > 0)) errors.push('缺少 BPM：第 1 小節開頭必須設定 BPM');
-  (chart.measures || []).forEach((measure, m) => {
-    const len = measureTicks(measure);
-    for (const n of measure.notes) {
-      if (!Number.isInteger(n.t) || n.t < 0 || n.t >= len) {
-        errors.push(`第 ${m + 1} 小節有音符超出小節範圍（位置 ${n.t}）`);
+  if (Array.isArray(chart.measures)) {
+    chart.measures.forEach((measure, m) => {
+      if (!isObj(measure)) { errors.push(`第 ${m + 1} 小節格式不正確`); return; }
+      if (!(Number.isFinite(measure.beats) && measure.beats > 0)) {
+        errors.push(`第 ${m + 1} 小節的拍數必須大於 0`);
       }
-    }
-  });
+      if (!Array.isArray(measure.notes)) { errors.push(`第 ${m + 1} 小節缺少音符清單`); return; }
+      const len = Number.isFinite(measure.beats) && measure.beats > 0 ? measureTicks(measure) : Infinity;
+      const seen = new Set();
+      for (const n of measure.notes) {
+        if (!isObj(n)) { errors.push(`第 ${m + 1} 小節有格式不正確的音符`); continue; }
+        if (!Number.isInteger(n.t) || n.t < 0 || n.t >= len) {
+          errors.push(`第 ${m + 1} 小節有音符超出小節範圍（位置 ${n.t}）`);
+        }
+        if (!['d', 'k', 'D', 'K'].includes(n.type)) {
+          errors.push(`第 ${m + 1} 小節有未知的音符種類（${String(n.type)}）`);
+        }
+        if (seen.has(n.t)) errors.push(`第 ${m + 1} 小節在位置 ${n.t} 有重複的音符`);
+        seen.add(n.t);
+      }
+    });
+  }
   return errors;
 }
