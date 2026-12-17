@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   RANGE_COLORS, STATUSES, makeMeasureNote, makeRange, cycleHand, pruneHands,
-  clampRanges, filterPractice, makeLog, summarizeLogs,
+  clampRanges, filterPractice, makeLog, summarizeLogs, historyOf, isRetractable,
 } from '../src/model/annotations.js';
 
 const mkChart = (measures) => ({ measures });
@@ -103,4 +103,39 @@ test('makeLog 與 summarizeLogs', () => {
   assert.equal(s.okCount, 2);
   assert.equal(s.last.at, '2026-01-03 09:00');
   assert.deepEqual(summarizeLogs([], 'r'), { count: 0, okCount: 0, last: null });
+});
+
+test('historyOf：只取該段、新到舊、同分鐘後加入者在前', () => {
+  const logs = [
+    { id: 'a', rangeId: 'r1', at: '2026-12-01 10:00' },
+    { id: 'b', rangeId: 'r2', at: '2026-12-03 10:00' },
+    { id: 'c', rangeId: 'r1', at: '2026-12-02 09:00' },
+    { id: 'd', rangeId: 'r1', at: '2026-12-02 09:00' },
+  ];
+  assert.deepEqual(historyOf(logs, 'r1').map((l) => l.id), ['d', 'c', 'a']);
+  assert.deepEqual(historyOf(logs, 'none'), []);
+});
+test('isRetractable：5 秒內才可撤銷', () => {
+  assert.equal(isRetractable(1000, 1000), true);
+  assert.equal(isRetractable(1000, 5999), true);
+  assert.equal(isRetractable(1000, 6000), false);
+  assert.equal(isRetractable(1000, 500), false);
+});
+
+test('historyOf／summarizeLogs：同一分鐘以 ts 判斷新舊，與陣列順序無關', () => {
+  const logs = [
+    { id: 'new', rangeId: 'r', at: '2026-12-02 09:00', ts: 2000, ok: false },
+    { id: 'old', rangeId: 'r', at: '2026-12-02 09:00', ts: 1000, ok: true },
+  ];
+  assert.deepEqual(historyOf(logs, 'r').map((l) => l.id), ['new', 'old']);
+  assert.equal(summarizeLogs(logs, 'r').last.id, 'new');
+  assert.equal(summarizeLogs([...logs].reverse(), 'r').last.id, 'new');
+});
+test('historyOf：沒有 ts 的舊紀錄退回用 at；makeLog 附上數字 ts', () => {
+  const logs = [
+    { id: 'a', rangeId: 'r', at: '2026-12-01 10:00' },
+    { id: 'b', rangeId: 'r', at: '2026-12-02 10:00' },
+  ];
+  assert.deepEqual(historyOf(logs, 'r').map((l) => l.id), ['b', 'a']);
+  assert.equal(typeof makeLog('s', 'r', true).ts, 'number');
 });

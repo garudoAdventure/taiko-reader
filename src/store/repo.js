@@ -100,5 +100,6 @@ export function createRepo(backend) {
     watchMarks(songId, cb, onError) { return backend.watch ? backend.watch(COLLS.marks, 'songId', songId, cb, onError) : null; },
     listLogs(songId) { return backend.where(COLLS.logs, 'songId', songId); },
     addLog(log) { return backend.put(COLLS.logs, log.id, log); },
+    delLog(id) { return backend.del(COLLS.logs, id); },
   };
 }

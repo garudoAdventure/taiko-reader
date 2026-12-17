@@ -49,7 +49,13 @@ export function filterPractice(ranges, status) {
 }
 
 export function makeLog(songId, rangeId, ok, memo = '') {
-  return { id: newId(), songId, rangeId, at: localStamp(), ok, memo };
+  return { id: newId(), songId, rangeId, at: localStamp(), ts: Date.now(), ok, memo };
+}
+
+// 新到舊的比較：兩筆都有 ts 就比 ts，否則比 at（分鐘精度）；回傳 >0 代表 a 比 b 舊
+function olderThan(a, b) {
+  if (typeof a.ts === 'number' && typeof b.ts === 'number' && a.ts !== b.ts) return b.ts - a.ts;
+  return a.at < b.at ? 1 : a.at > b.at ? -1 : 0;
 }
 
 export function summarizeLogs(logs, rangeId) {
@@ -60,7 +66,22 @@ export function summarizeLogs(logs, rangeId) {
     if (l.rangeId !== rangeId) continue;
     count++;
     if (l.ok) okCount++;
-    if (!last || l.at >= last.at) last = l;
+    if (!last || olderThan(l, last) <= 0) last = l;
   }
   return { count, okCount, last };
+}
+
+// 某一段的練習歷史，新到舊；同一分鐘且沒有 ts 的以陣列中較後面者為新
+export function historyOf(logs, rangeId) {
+  return logs
+    .map((l, i) => ({ l, i }))
+    .filter(({ l }) => l.rangeId === rangeId)
+    .sort((a, b) => olderThan(a.l, b.l) || b.i - a.i)
+    .map(({ l }) => l);
+}
+
+// 剛記錄的紀錄在這段時間內可以撤銷
+export const RETRACT_MS = 5000;
+export function isRetractable(addedAtMs, nowMs, windowMs = RETRACT_MS) {
+  return nowMs - addedAtMs >= 0 && nowMs - addedAtMs < windowMs;
 }

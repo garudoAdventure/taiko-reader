@@ -85,3 +85,11 @@ test('claudeBackend 讀取失敗透過 repo.listSongs 以 rejection 傳出', asy
   const repo = createRepo(claudeBackend(fakeDb({ failGet: true }), 'u1'));
   await assert.rejects(() => repo.listSongs(), (e) => e.code === 'unavailable');
 });
+
+test('delLog 只刪指定的那一筆', async () => {
+  const repo = createRepo(memoryBackend());
+  await repo.addLog({ id: 'l1', songId: 's', rangeId: 'r', ok: true });
+  await repo.addLog({ id: 'l2', songId: 's', rangeId: 'r', ok: false });
+  await repo.delLog('l1');
+  assert.deepEqual((await repo.listLogs('s')).map((l) => l.id), ['l2']);
+});

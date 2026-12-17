@@ -3,6 +3,7 @@ import { createStrip, JUDGE_AT } from './strip.js';
 import { STRIP } from './geometry.js';
 import { createPlayback } from './playback.js';
 import { renderPanel, TABS } from './panels.js';
+import { makeLog, isRetractable, RETRACT_MS } from '../model/annotations.js';
 import { createUndo } from '../model/undo.js';
 import { createAnnotator } from './annotate.js';
 import { createSerialUndo, patchMarks } from './annotateState.js';
@@ -30,7 +31,7 @@ const button = (label, cls, attrs) => el('button', `btn ${cls || ''}`.trim(), la
 export function mountReader(root, { repo, songId, caps = {} }) {
   const view = { mode: 'game', ppb: PPB_DEFAULT, handMode: false, judge: true };
   const pref = loadPref();
-  let chart = null, tl = null, marks = [], strip = null, alive = true, annotator = null, unwatch = null;
+  let chart = null, tl = null, marks = [], logs = [], strip = null, alive = true, annotator = null, unwatch = null;
   const undo = createUndo(50);
   const serial = createSerialUndo(undo, { onError: (e) => annotator && annotator.showError(e), onSettle: () => syncUndo() });
 
@@ -94,6 +95,43 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   wrap.append(bar, stripHost, noticeHost, panel);
   root.replaceChildren(wrap);
 
+  // 練習段分頁的畫面狀態（篩選、展開、剛記錄／可撤銷）
+  const prac = { filter: 'all', expanded: new Set(), recent: new Map() };
+  const pracTimers = new Set();
+  const later = (fn, ms) => { const id = setTimeout(() => { pracTimers.delete(id); if (alive) fn(); }, ms); pracTimers.add(id); };
+  const reportErr = (e) => { if (annotator) annotator.showError(e); };
+
+  async function logPractice(rangeId, ok) {
+    const log = makeLog(songId, rangeId, ok);
+    const entry = { rangeId, addedAt: Date.now(), saved: false };
+    logs = [...logs, log];
+    prac.recent.set(log.id, entry);
+    // 視窗從點下去算起，不等 db 回應
+    later(() => { prac.recent.delete(log.id); syncPanel(); }, RETRACT_MS);
+    syncPanel();
+    try { await repo.addLog(log); } catch (e) {
+      logs = logs.filter((l) => l.id !== log.id); prac.recent.delete(log.id);
+      syncPanel(); reportErr(e); return;
+    }
+    entry.saved = true;
+    syncPanel();
+  }
+  async function retractLog(id) {
+    const log = logs.find((l) => l.id === id);
+    const e = prac.recent.get(id);
+    if (!log || !e || !e.saved || !isRetractable(e.addedAt, Date.now())) return;
+    logs = logs.filter((l) => l.id !== id); prac.recent.delete(id);
+    syncPanel();
+    try { await repo.delLog(id); } catch (err) { logs = [...logs, log]; syncPanel(); reportErr(err); }
+  }
+  async function saveMemo(id, memo) {
+    const old = logs.find((l) => l.id === id);
+    if (!old || (old.memo || '') === memo) return;
+    const next = { ...old, memo };
+    logs = logs.map((l) => (l.id === id ? next : l));
+    try { await repo.addLog(next); } catch (e) { logs = logs.map((l) => (l.id === id ? old : l)); reportErr(e); }
+  }
+
   function syncPanel() {
     tabBtns.forEach((b, i) => {
       const on = TABS[i].id === pref.tab;
@@ -106,8 +144,12 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     bFold.textContent = pref.collapsed ? '▲' : '▼';
     bFold.setAttribute('aria-label', pref.collapsed ? '展開面板' : '收合面板');
     bFold.setAttribute('aria-expanded', String(!pref.collapsed));
+    // 正在輸入備註時不重畫，免得打到一半被洗掉
+    if (pref.tab === 'practice' && document.activeElement && document.activeElement.classList.contains('prac-memo') && body.contains(document.activeElement)) return;
     if (!pref.collapsed) renderPanel(body, pref.tab, {
-      chart, marks, songId, caps, repo,
+      chart, marks, logs, songId, caps, repo, practice: prac, rerender: syncPanel, later,
+      onStatus: (id, st) => annotator && annotator.setStatus(id, st),
+      onLog: logPractice, onRetract: retractLog, onMemo: saveMemo,
       onJump: (m) => { if (strip) { stopPlay(); strip.scrollToMeasure(m); noteSet(); } },
       onEditNote: (m) => annotator && annotator.editMeasureNote(m),
       onEditRange: (id) => annotator && annotator.editRange(id),
@@ -259,10 +301,10 @@ export function mountReader(root, { repo, songId, caps = {} }) {
 
   (async () => {
     try {
-      const [c, mk] = await Promise.all([repo.getChart(songId), repo.listMarks(songId)]);
+      const [c, mk, lg] = await Promise.all([repo.getChart(songId), repo.listMarks(songId), repo.listLogs(songId)]);
       if (!alive) return;
       if (!c) { title.textContent = '找不到這首歌'; return; }
-      chart = c; marks = mk || []; tl = buildTimeline(chart);
+      chart = c; marks = mk || []; logs = lg || []; tl = buildTimeline(chart);
       title.textContent = [chart.title, chart.course && `${chart.course}${chart.level ? `★${chart.level}` : ''}`].filter(Boolean).join('　');
       title.title = title.textContent;
       strip = createStrip(stripHost, { getChart: () => chart, getTimeline: () => tl, getMarks: () => marks, getView: () => view });
@@ -298,7 +340,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
 
   const api = {
     strip: null, view,
-    destroy() { alive = false; playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
+    destroy() { alive = false; pracTimers.forEach(clearTimeout); playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
   };
   return api;
 }

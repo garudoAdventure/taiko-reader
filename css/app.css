@@ -89,3 +89,21 @@ html, body { height: 100%; overflow-x: hidden; }
 .note-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); }
 .note-tag { font-size: 12px; padding: 1px 6px; border-radius: 8px; background: var(--prac); color: #fff; flex: none; }
 .note-tag.warn { background: #b3261e; }
+
+/* 練習段分頁 */
+.prac-filter { display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: wrap; }
+.prac-item { flex-direction: column; padding: 4px 6px 6px; gap: 2px; }
+.prac-head { display: flex; align-items: center; gap: 8px; }
+.prac-sum { flex: none; font-size: 12px; color: var(--mute); }
+.prac-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.prac-ok, .prac-ng { font-weight: 700; }
+.prac-ok { border-color: #2fbf71; color: #1f8f53; }
+.prac-ng { border-color: #b3261e; color: #b3261e; }
+.prac-flash { font-size: 13px; color: #1f8f53; }
+.prac-detail { display: flex; flex-direction: column; gap: 6px; padding: 4px 4px 2px; }
+.prac-memo { width: 100%; box-sizing: border-box; font-size: 16px; }
+.prac-hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.prac-hist li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.prac-hist .ok { color: #1f8f53; }
+.prac-hist .ng { color: #b3261e; }
+.prac-memo-text { color: var(--mute); }

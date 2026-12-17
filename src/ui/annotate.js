@@ -182,6 +182,11 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
       const r = find(id);
       if (r && r.kind === 'range') return editRangeDialog(r, r.m0, r.m1);
     },
+    setStatus(id, status) {
+      const r = find(id);
+      if (!r || r.kind !== 'range' || r.status === status) return Promise.resolve();
+      return safe(commit(r, { ...r, status, updatedAt: localStamp() }));
+    },
     removeMark(id) { const k = find(id); return k ? safe(commit(k, null)) : Promise.resolve(); },
     showError: reportError,
     destroy() { cancelSelect(); clearTimeout(msgTimer); endDragWatch(); msgBar.remove(); },
