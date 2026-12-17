@@ -6,7 +6,7 @@ const app = document.getElementById('app');
 app.textContent = '太鼓譜面閱讀器';
 
 // 開發模式（沒有 Claude artifact 環境）：記憶體後端＋種子譜面。
-// 暫時的 hash 路由（Task 16 會取代）：'' → 種子譜面；#import → 匯入；#song-<id> → 該歌的閱讀器
+// 暫時的 hash 路由（Task 16 會取代）：'' → 種子譜面；#import → 匯入；#edit-<id> → 編輯該歌譜面；#song-<id> → 該歌的閱讀器
 if (typeof window.claude === 'undefined') {
   const caps = { db: null, assets: null, sample: null, downloads: null, uid: null };
   let current = null;
@@ -17,6 +17,7 @@ if (typeof window.claude === 'undefined') {
       if (current) current.destroy();
       const h = location.hash.slice(1);
       if (h === 'import') { current = mountImporter(app, { repo, caps }); return; }
+      if (h.startsWith('edit-')) { current = mountImporter(app, { repo, caps, editSongId: h.slice(5) }); return; }
       const id = h.startsWith('song-') ? h.slice(5) : seed.id;
       const reader = mountReader(app, { repo, songId: id, caps });
       current = reader;

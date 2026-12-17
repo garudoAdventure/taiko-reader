@@ -49,3 +49,14 @@ test('measureSlots：第一小節從 STRIP.pad 開始、相鄰小節緊貼、寬
   assert.deepEqual(measureSlots(ms, { m0: 3, m1: 3 }, 40), [{ m: 3, x: STRIP.pad, w: 160 }]);
   assert.deepEqual(measureSlots(ms, { m0: 2, m1: 3 }, 40)[0], { m: 2, x: STRIP.pad, w: 120 });
 });
+
+import { measureAtX } from '../src/ui/importer.js';
+test('measureAtX：依 x 找小節，超出範圍取最近的', () => {
+  const s = measureSlots([{ beats: 4 }, { beats: 4 }, { beats: 2 }], { m0: 0, m1: 2 }, 10);
+  assert.equal(measureAtX(s, STRIP.pad + 5), 0);
+  assert.equal(measureAtX(s, STRIP.pad + 40), 1);
+  assert.equal(measureAtX(s, STRIP.pad + 85), 2);
+  assert.equal(measureAtX(s, 0), 0);
+  assert.equal(measureAtX(s, 9999), 2);
+  assert.equal(measureAtX([], 5), null);
+});

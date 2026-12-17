@@ -6,6 +6,7 @@ import { RecognizeError } from '../recognize/layout.js';
 import { readText, mergeOcr } from '../recognize/ocr.js';
 import { drawRange, readColors } from './strip.js';
 import { STRIP } from './geometry.js';
+import { openMeasureEditor, handWrites } from './measureEditor.js';
 
 const PER_ROW = 4;
 const PPB = 40;
@@ -48,6 +49,14 @@ export function measureSlots(measures, g, ppb) {
     x += w;
   }
   return out;
+}
+
+// 點在總覽哪個小節：slots 來自 measureSlots；超出範圍就取最近的小節
+export function measureAtX(slots, x) {
+  if (!slots.length) return null;
+  const hit = slots.find((s) => x >= s.x && x < s.x + s.w);
+  if (hit) return hit.m;
+  return x < slots[0].x ? slots[0].m : slots[slots.length - 1].m;
 }
 
 export function suspiciousList(flags, n) {
@@ -97,7 +106,7 @@ async function decodeToCanvas(file) {
 
 export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
   let alive = true, draft = null, tl = null, file = null, sourceCanvas = null, boxes = null;
-  let groups = [], cards = [], susp = [], cur = -1;
+  let groups = [], cards = [], susp = [], cur = -1, editor = null;
   let colors = readColors(document.documentElement);
 
   const wrap = el('div', 'importer');
@@ -200,8 +209,9 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
     const count = el('span', 'imp-count', '', { 'aria-live': 'polite' });
     const bPrev = button('上一個', '', { 'aria-label': '上一個可疑小節' });
     const bNext = button('下一個可疑', '');
+    const bEdit = button('修正小節', '', { 'aria-label': '修正目前或第一個小節' });
     const where = el('span', 'imp-where', '');
-    nav.append(count, bPrev, bNext, where);
+    nav.append(count, bPrev, bNext, bEdit, where);
 
     const list = el('div', 'imp-rows');
     const foot = el('div', 'imp-foot');
@@ -253,6 +263,14 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
       if (cropCanvas) card.append(cropCanvas);
       card.append(resCanvas);
       list.append(card);
+      for (const cv of [cropCanvas, resCanvas]) {
+        if (!cv) continue;
+        cv.addEventListener('click', (e) => {
+          const x = e.clientX - cv.getBoundingClientRect().left;
+          const m = measureAtX(measureSlots(draft.measures, g, PPB), x);
+          if (m !== null) openEditor(m);
+        });
+      }
       return { g, card, cropCanvas, resCanvas, cssW: 0 };
     });
     if (!boxes) list.prepend(el('p', 'imp-note', '原圖無法對照，只顯示辨識結果'));
@@ -296,17 +314,41 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
       }
     }
 
-    function go(dir) {
-      const m = stepSuspicious(susp, cur, dir);
-      if (m === null) return;
+    function select(m) {
       cur = m;
       cards.forEach((c) => c.card.classList.toggle('cur', m >= c.g.m0 && m <= c.g.m1));
       const target = cards.find((c) => m >= c.g.m0 && m <= c.g.m1);
       if (target) target.card.scrollIntoView({ block: 'center' });
-      where.textContent = `第 ${m + 1} 小節：${(draft.flags[m] || []).map((f) => FLAG_LABEL[f] || f).join('、')}`;
+      showWhere();
+    }
+    function showWhere() {
+      const fl = draft.flags[cur];
+      where.textContent = cur >= 0 ? `第 ${cur + 1} 小節${fl && fl.length ? `：${fl.map((f) => FLAG_LABEL[f] || f).join('、')}` : ''}` : '';
+    }
+    function go(dir) {
+      const m = stepSuspicious(susp, cur, dir);
+      if (m === null) return;
+      select(m);
+      openEditor(m);
+    }
+    function openEditor(m) {
+      if (editor) { editor.show(m); select(m); return; }
+      select(m);
+      editor = openMeasureEditor(wrap, {
+        chart: draft, m, imageCanvas: sourceCanvas,
+        onChange(mm) {
+          tl = buildTimeline(draft);
+          const c = cards.find((x) => mm >= x.g.m0 && mm <= x.g.m1);
+          refreshStatus(); repaint(); if (c) paintCrop(c);
+          showWhere();
+        },
+        onNavigate(mm) { select(mm); },
+        onClose() { editor = null; },
+      });
     }
     bNext.addEventListener('click', () => go(1));
     bPrev.addEventListener('click', () => go(-1));
+    bEdit.addEventListener('click', () => openEditor(cur >= 0 ? cur : 0));
 
     done.addEventListener('click', async () => {
       if (validateChart(draft).length) return;
@@ -321,6 +363,9 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
         }
         if (!draft.title) draft.title = '未命名譜面';
         const saved = await repo.saveChart(draft);
+        // 音符被修正掉之後，對應的手順標記要一起整理
+        const w = handWrites((await repo.listMarks(saved.id)).filter((k) => k.kind === 'hands'), saved);
+        await Promise.all([...w.put.map((d) => repo.putMark(d)), ...w.del.map((id) => repo.delMark(id))]);
         if (!alive) return;
         if (uploadFailed) {
           // 已儲存，但讓使用者先看到提示再前往閱讀器
@@ -364,5 +409,5 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
     showUpload('');
   }
 
-  return { destroy() { alive = false; root.replaceChildren(); } };
+  return { destroy() { alive = false; if (editor) editor.close(); root.replaceChildren(); } };
 }

@@ -53,7 +53,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   bar.append(back, title, bMode, zoomGrp, bPlay, bHands, bUndo, bRedo, bMore);
 
-  // 「⋯」選單：匯出、編輯譜面（之後的任務啟用）
+  // 「⋯」選單：匯出（之後的任務啟用）、編輯譜面
   let menu = null;
   function closeMenu() {
     if (!menu) return;
@@ -67,7 +67,10 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   bMore.addEventListener('click', () => {
     if (menu) { closeMenu(); return; }
     menu = el('div', 'menu', null, { role: 'menu' });
-    for (const label of ['匯出', '編輯譜面']) menu.append(button(label, 'menu-item', { role: 'menuitem', disabled: '' }));
+    menu.append(button('匯出', 'menu-item', { role: 'menuitem', disabled: '' }));
+    const bEditChart = button('編輯譜面', 'menu-item', { role: 'menuitem' });
+    bEditChart.addEventListener('click', () => { closeMenu(); location.hash = `#edit-${songId}`; });
+    menu.append(bEditChart);
     wrap.append(menu);
     const r = bMore.getBoundingClientRect();
     menu.style.top = `${r.bottom + 4}px`;
