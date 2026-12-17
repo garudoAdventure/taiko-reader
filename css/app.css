@@ -107,3 +107,32 @@ html, body { height: 100%; overflow-x: hidden; }
 .prac-hist .ok { color: #1f8f53; }
 .prac-hist .ng { color: #b3261e; }
 .prac-memo-text { color: var(--mute); }
+
+/* 匯入 */
+.importer { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.imp-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.imp-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 140px; padding: 16px; border: 2px dashed var(--line); border-radius: 12px; background: var(--card); cursor: pointer; text-align: center; }
+.imp-drop.over, .imp-drop:focus-within { border-color: var(--acc); }
+.imp-file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.imp-hint { color: var(--mute); font-size: 13px; }
+.imp-error { margin: 0; padding: 8px 10px; border-radius: 8px; background: #f6c3c3; color: #1b1b1d; font-size: 14px; }
+.imp-error[hidden], .imp-note[hidden] { display: none; }
+.imp-note { margin: 0; padding: 8px 10px; border-radius: 8px; background: #ffe9a8; color: #1b1b1d; font-size: 14px; }
+.imp-status { margin: 0; font-size: 15px; }
+.imp-bar { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.imp-bar-fill { height: 100%; width: 0; background: var(--acc); transition: width .15s; }
+.imp-head { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.imp-field { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--mute); }
+.imp-field.wide { grid-column: span 2; }
+.imp-input { min-height: 44px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-size: 16px; }
+.imp-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 4px 0; }
+.imp-count { font-weight: 700; }
+.imp-where { font-size: 13px; color: var(--mute); }
+.imp-rows { display: flex; flex-direction: column; gap: 8px; overflow-x: auto; }
+.imp-card { display: flex; flex-direction: column; gap: 2px; padding: 4px; border: 2px solid transparent; border-radius: 8px; width: max-content; min-width: 100%; }
+.imp-card.cur { border-color: var(--prac); }
+.imp-card canvas { display: block; }
+.imp-foot { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.imp-errors { margin: 0; padding-left: 20px; color: #b3261e; font-size: 14px; }
+.imp-errors:empty { display: none; }
+.imp-body > * { flex: none; }
