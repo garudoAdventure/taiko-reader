@@ -96,6 +96,8 @@ export function createRepo(backend) {
     listMarks(songId) { return backend.where(COLLS.marks, 'songId', songId); },
     putMark(mark) { return backend.put(COLLS.marks, mark.id, mark); },
     delMark(id) { return backend.del(COLLS.marks, id); },
+    // 後端不支援 watch 時回傳 null
+    watchMarks(songId, cb, onError) { return backend.watch ? backend.watch(COLLS.marks, 'songId', songId, cb, onError) : null; },
     listLogs(songId) { return backend.where(COLLS.logs, 'songId', songId); },
     addLog(log) { return backend.put(COLLS.logs, log.id, log); },
   };

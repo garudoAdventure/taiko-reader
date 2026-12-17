@@ -3,6 +3,9 @@ import { createStrip, JUDGE_AT } from './strip.js';
 import { STRIP } from './geometry.js';
 import { createPlayback } from './playback.js';
 import { renderPanel, TABS } from './panels.js';
+import { createUndo } from '../model/undo.js';
+import { createAnnotator } from './annotate.js';
+import { createSerialUndo, patchMarks } from './annotateState.js';
 
 const PPB_MIN = 12, PPB_MAX = 120, PPB_DEFAULT = 40;
 const PREF_KEY = 'taiko.reader.panel';
@@ -27,26 +30,27 @@ const button = (label, cls, attrs) => el('button', `btn ${cls || ''}`.trim(), la
 export function mountReader(root, { repo, songId, caps = {} }) {
   const view = { mode: 'game', ppb: PPB_DEFAULT, handMode: false, judge: true };
   const pref = loadPref();
-  let chart = null, tl = null, marks = [], strip = null, alive = true;
+  let chart = null, tl = null, marks = [], strip = null, alive = true, annotator = null, unwatch = null;
+  const undo = createUndo(50);
+  const serial = createSerialUndo(undo, { onError: (e) => annotator && annotator.showError(e), onSettle: () => syncUndo() });
 
   const wrap = el('div', 'reader');
   const bar = el('div', 'toolbar');
   const back = button('← 返回', 'back', { 'aria-label': '返回歌曲清單' });
   back.addEventListener('click', () => { location.hash = ''; });
   const title = el('h1', 'song-title', '載入中…');
-  const modeGrp = el('div', 'seg', null, { role: 'group', 'aria-label': '長帶模式' });
-  const bGame = button('時間比例', 'seg-btn');
-  const bEven = button('等寬', 'seg-btn');
-  modeGrp.append(bGame, bEven);
+  const bMode = button('時間', 'mode-btn');
   const zoomGrp = el('div', 'seg', null, { role: 'group', 'aria-label': '縮放' });
   const bOut = button('－', 'seg-btn', { 'aria-label': '縮小' });
   const zoomLbl = el('span', 'zoom-lbl', '', { 'aria-live': 'polite' });
   const bIn = button('＋', 'seg-btn', { 'aria-label': '放大' });
   zoomGrp.append(bOut, zoomLbl, bIn);
   const bPlay = button('▶ 播放', 'play', { disabled: '', 'aria-pressed': 'false' });
-  const bHands = button('手順', '', { disabled: '' });
+  const bHands = button('手順', '', { disabled: '', 'aria-pressed': 'false' });
+  const bUndo = button('↶', '', { disabled: '', 'aria-label': '復原', title: '復原（Ctrl＋Z）' });
+  const bRedo = button('↷', '', { disabled: '', 'aria-label': '重做', title: '重做（Ctrl＋Shift＋Z）' });
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
-  bar.append(back, title, modeGrp, zoomGrp, bPlay, bHands, bMore);
+  bar.append(back, title, bMode, zoomGrp, bPlay, bHands, bUndo, bRedo, bMore);
 
   // 「⋯」選單：匯出、編輯譜面（之後的任務啟用）
   let menu = null;
@@ -72,6 +76,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     document.addEventListener('keydown', onMenuKey, true);
   });
 
+  const noticeHost = el('div', 'notice-host');
   const stripHost = el('div', 'strip-host');
   const panel = el('section', 'panel');
   const tabRow = el('div', 'tabs', null, { role: 'tablist' });
@@ -86,7 +91,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   tabRow.append(bFold);
   const body = el('div', 'panel-body', null, { role: 'tabpanel' });
   panel.append(tabRow, body);
-  wrap.append(bar, stripHost, panel);
+  wrap.append(bar, stripHost, noticeHost, panel);
   root.replaceChildren(wrap);
 
   function syncPanel() {
@@ -101,18 +106,34 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     bFold.textContent = pref.collapsed ? '▲' : '▼';
     bFold.setAttribute('aria-label', pref.collapsed ? '展開面板' : '收合面板');
     bFold.setAttribute('aria-expanded', String(!pref.collapsed));
-    if (!pref.collapsed) renderPanel(body, pref.tab, { chart, marks, songId, caps, repo });
+    if (!pref.collapsed) renderPanel(body, pref.tab, {
+      chart, marks, songId, caps, repo,
+      onJump: (m) => { if (strip) { stopPlay(); strip.scrollToMeasure(m); noteSet(); } },
+      onEditNote: (m) => annotator && annotator.editMeasureNote(m),
+      onEditRange: (id) => annotator && annotator.editRange(id),
+      onDelete: (id) => annotator && annotator.removeMark(id),
+    });
   }
 
   function syncToolbar() {
-    bGame.classList.toggle('on', view.mode === 'game');
-    bEven.classList.toggle('on', view.mode === 'even');
-    bGame.setAttribute('aria-pressed', String(view.mode === 'game'));
-    bEven.setAttribute('aria-pressed', String(view.mode === 'even'));
+    const game = view.mode === 'game';
+    bMode.textContent = game ? '時間' : '等寬';
+    bMode.setAttribute('aria-label', game ? '長帶模式：時間比例，按下切換為等寬' : '長帶模式：等寬，按下切換為時間比例');
+    bMode.title = bMode.getAttribute('aria-label');
     zoomLbl.textContent = `${view.ppb}`;
     bOut.disabled = view.ppb <= PPB_MIN;
     bIn.disabled = view.ppb >= PPB_MAX;
+    bHands.classList.toggle('on', view.handMode);
+    bHands.setAttribute('aria-pressed', String(view.handMode));
+    syncUndo();
   }
+  function syncUndo() {
+    bUndo.disabled = !strip || serial.isBusy() || !serial.canUndo();
+    bRedo.disabled = !strip || serial.isBusy() || !serial.canRedo();
+  }
+  bUndo.addEventListener('click', () => serial.undo());
+  bRedo.addEventListener('click', () => serial.redo());
+  bHands.addEventListener('click', () => { if (!strip) return; view.handMode = !view.handMode; strip.render(); syncToolbar(); });
 
   const visibleWidth = () => stripHost.querySelector('.strip-scroll')?.clientWidth || 0;
   // scrollLeft 會被瀏覽器對齊到裝置像素，判定線可能落在小節起點下方一點點，加 epsilon 修正
@@ -176,8 +197,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     syncToolbar();
   }
 
-  bGame.addEventListener('click', () => setMode('game'));
-  bEven.addEventListener('click', () => setMode('even'));
+  bMode.addEventListener('click', () => setMode(view.mode === 'game' ? 'even' : 'game'));
   bOut.addEventListener('click', () => setPpb(view.ppb / 1.25));
   bIn.addEventListener('click', () => setPpb(view.ppb * 1.25));
 
@@ -221,6 +241,19 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   }
   document.addEventListener('keydown', onKey);
 
+  // Ctrl＋Z 復原、Ctrl＋Shift＋Z（或 Ctrl＋Y）重做；輸入框與對話框內交給瀏覽器
+  function onUndoKey(e) {
+    if (!strip || e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k !== 'z' && k !== 'y') return;
+    if (document.querySelector('.dlg-backdrop')) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    e.preventDefault();
+    if (k === 'y' || e.shiftKey) serial.redo(); else serial.undo();
+  }
+  document.addEventListener('keydown', onUndoKey);
+
   syncToolbar();
   syncPanel();
 
@@ -231,13 +264,31 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       if (!c) { title.textContent = '找不到這首歌'; return; }
       chart = c; marks = mk || []; tl = buildTimeline(chart);
       title.textContent = [chart.title, chart.course && `${chart.course}${chart.level ? `★${chart.level}` : ''}`].filter(Boolean).join('　');
+      title.title = title.textContent;
       strip = createStrip(stripHost, { getChart: () => chart, getTimeline: () => tl, getMarks: () => marks, getView: () => view });
       // 播放中點小節號碼不記錄（避免之後暫停再播放跳回去）；只有暫停狀態下的點擊才當作起點
-      strip.on('tap', (hit) => { if (hit && hit.kind === 'number' && !playback.isPlaying()) lastNumberTap = hit.m; });
+      annotator = createAnnotator({
+        repo, songId, strip, undo, host: noticeHost, getView: () => view,
+        getMarks: () => marks, setMarks: (list) => { marks = list; },
+        onChange: () => { syncUndo(); syncPanel(); },
+      });
+      // 播放中所有點擊都不動作；暫停時點號碼＝記錄起點並開筆記
+      strip.on('tap', (hit) => {
+        if (playback.isPlaying()) return;
+        if (hit && hit.kind === 'number') lastNumberTap = hit.m;
+        annotator.handleTap(hit);
+      });
+      strip.on('longpress', (hit) => { if (!playback.isPlaying()) annotator.handleLongPress(hit); });
+      strip.on('dragnumbers', ({ m0, m1 }) => { if (!playback.isPlaying()) annotator.handleDragNumbers(m0, m1); });
+      unwatch = repo.watchMarks ? repo.watchMarks(songId, (list) => {
+        const next = patchMarks(marks, list);
+        if (next !== marks) { marks = next; strip.render(); syncPanel(); }
+      }, (e) => annotator.showError(e)) : null;
       // 後備偵測：輸入事件白名單以外的捲動（空白鍵、PageDown、觸控板、捲軸拖曳、輔助科技）
       strip.on('scroll', ({ x }) => { if (playback.isPlaying() && Math.abs(x - lastSetX) > 1) stopPlay(); });
-      bPlay.disabled = false;
+      bPlay.disabled = false; bHands.disabled = false;
       strip.render();
+      syncToolbar();
       syncPanel();
       api.strip = strip; api.view = view;
     } catch (err) {
@@ -247,7 +298,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
 
   const api = {
     strip: null, view,
-    destroy() { alive = false; playback.pause(); closeMenu(); document.removeEventListener('keydown', onKey); root.replaceChildren(); },
+    destroy() { alive = false; playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
   };
   return api;
 }

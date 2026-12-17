@@ -1,4 +1,5 @@
 import { computeStats } from '../model/stats.js';
+import { clampRanges } from '../model/annotations.js';
 
 export const TABS = [
   { id: 'practice', label: '練習段' },
@@ -48,10 +49,67 @@ function placeholder(el, text) {
   el.replaceChildren(p);
 }
 
+function rowBtn(label, cls, aria, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = `btn ${cls}`;
+  b.textContent = label;
+  if (aria) b.setAttribute('aria-label', aria);
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+// 筆記分頁：小節筆記＋範圍標記，依小節排序；超出譜面的只能刪除
+export function noteItems(marks, measureCount) {
+  const items = [];
+  for (const k of clampRanges(marks.filter((x) => x.kind === 'range'), measureCount)) items.push({ mark: k, m: k.m0, out: k.outOfRange });
+  for (const k of marks) if (k.kind === 'mnote') items.push({ mark: k, m: k.m, out: k.m >= measureCount });
+  return items.sort((a, b) => a.m - b.m || (a.mark.kind === 'range' ? -1 : 1));
+}
+
+function renderNotes(el, ctx) {
+  const n = ctx.chart ? ctx.chart.measures.length : 0;
+  const items = noteItems(ctx.marks || [], n);
+  if (!items.length) { placeholder(el, '還沒有筆記。點小節號碼寫筆記，在號碼列拖曳（手機：長按）選範圍。'); return; }
+  const ul = document.createElement('ul');
+  ul.className = 'note-list';
+  for (const { mark: k, out } of items) {
+    const li = document.createElement('li');
+    li.className = `note-item${out ? ' out' : ''}`;
+    const isRange = k.kind === 'range';
+    const where = isRange ? (k.m0 === k.m1 ? `第 ${k.m0 + 1} 小節` : `第 ${k.m0 + 1}–${k.m1 + 1} 小節`) : `第 ${k.m + 1} 小節`;
+    const main = document.createElement('button');
+    main.type = 'button';
+    main.className = 'note-main';
+    main.disabled = out;
+    if (isRange) {
+      const dot = document.createElement('span');
+      dot.className = 'annot-dot';
+      dot.style.background = k.color;
+      main.append(dot);
+    }
+    const w = document.createElement('b');
+    w.textContent = where;
+    main.append(w);
+    if (isRange && k.practice) { const t = document.createElement('span'); t.className = 'note-tag'; t.textContent = '練習段'; main.append(t); }
+    if (out) { const t = document.createElement('span'); t.className = 'note-tag warn'; t.textContent = '超出譜面'; main.append(t); }
+    const txt = document.createElement('span');
+    txt.className = 'note-text';
+    txt.textContent = k.text || '';
+    main.append(txt);
+    main.addEventListener('click', () => ctx.onJump && ctx.onJump(isRange ? k.m0 : k.m));
+    li.append(main);
+    if (!out) li.append(rowBtn('編輯', '', `編輯${where}`, () => (isRange ? ctx.onEditRange(k.id) : ctx.onEditNote(k.m))));
+    li.append(rowBtn('刪除', '', `刪除${where}`, () => ctx.onDelete(k.id)));
+    ul.append(li);
+  }
+  el.replaceChildren(ul);
+}
+
 export function renderPanel(el, tab, ctx) {
   if (tab === 'stats') {
     if (ctx && ctx.chart) renderStats(el, ctx.chart);
     else placeholder(el, '沒有譜面資料。');
-  } else if (tab === 'notes') placeholder(el, '小節筆記會顯示在這裡。');
+  } else if (tab === 'notes') renderNotes(el, ctx || {});
   else placeholder(el, '練習段會顯示在這裡。');
 }
