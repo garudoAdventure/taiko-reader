@@ -1,6 +1,7 @@
 import { buildTimeline, xAt, measureAtTick } from '../model/timing.js';
 import { createStrip, JUDGE_AT } from './strip.js';
 import { STRIP } from './geometry.js';
+import { createPlayback } from './playback.js';
 import { renderPanel, TABS } from './panels.js';
 
 const PPB_MIN = 12, PPB_MAX = 120, PPB_DEFAULT = 40;
@@ -24,7 +25,7 @@ function el(tag, cls, text, attrs) {
 const button = (label, cls, attrs) => el('button', `btn ${cls || ''}`.trim(), label, { type: 'button', ...attrs });
 
 export function mountReader(root, { repo, songId, caps = {} }) {
-  const view = { mode: 'game', ppb: PPB_DEFAULT, handMode: false, judge: false };
+  const view = { mode: 'game', ppb: PPB_DEFAULT, handMode: false, judge: true };
   const pref = loadPref();
   let chart = null, tl = null, marks = [], strip = null, alive = true;
 
@@ -42,7 +43,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const zoomLbl = el('span', 'zoom-lbl', '', { 'aria-live': 'polite' });
   const bIn = button('＋', 'seg-btn', { 'aria-label': '放大' });
   zoomGrp.append(bOut, zoomLbl, bIn);
-  const bPlay = button('▶ 播放', 'play', { disabled: '' });
+  const bPlay = button('▶ 播放', 'play', { disabled: '', 'aria-pressed': 'false' });
   const bHands = button('手順', '', { disabled: '' });
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   bar.append(back, title, modeGrp, zoomGrp, bPlay, bHands, bMore);
@@ -118,12 +119,49 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const JUDGE_EPS = 0.5;
   const judgeMeasure = () => measureAtTick(tl, strip.judgeTick() + JUDGE_EPS);
 
+  // 記下程式最後一次設定的捲動位置：之後的 scroll 事件若差超過 1px，就是使用者自己捲的
+  let lastSetX = 0;
+  const noteSet = () => { lastSetX = strip.getScrollX(); };
+  const scrollToTick = (tick) => { strip.setScrollX(xAt(tl, tick, view.mode, view.ppb) + STRIP.pad - JUDGE_AT * visibleWidth()); noteSet(); };
+
+  // 播放：每個影格由時鐘換算 tick，再把該 tick 對到判定線
+  let lastNumberTap = null;
+  const playback = createPlayback({
+    getTimeline: () => tl,
+    onTick: (tick) => { scrollToTick(tick); syncPlay(); },
+  });
+  let shownPlaying = null;
+  function syncPlay() {
+    const on = playback.isPlaying();
+    if (on === shownPlaying) return;
+    shownPlaying = on;
+    bPlay.textContent = on ? '⏸ 暫停' : '▶ 播放';
+    bPlay.setAttribute('aria-pressed', String(on));
+  }
+  function startPlay() {
+    let from = lastNumberTap != null ? tl.measureTick0[Math.min(lastNumberTap, tl.measureTick0.length - 1)] : strip.judgeTick();
+    lastNumberTap = null;
+    if (from >= tl.totalTicks - 1) from = 0;
+    scrollToTick(from);
+    playback.play(from);
+    syncPlay();
+  }
+  // 任何方式暫停（或使用者互動）都會作廢「剛點過的小節號碼」
+  function stopPlay() { lastNumberTap = null; if (playback.isPlaying()) playback.pause(); syncPlay(); }
+  bPlay.addEventListener('click', () => { if (!strip) return; if (playback.isPlaying()) stopPlay(); else startPlay(); });
+
+  // 使用者自己捲動長帶就暫停（程式捲動不會觸發這些輸入事件）
+  const userScrolled = stopPlay;
+  stripHost.addEventListener('wheel', (e) => { if (!e.ctrlKey) userScrolled(); }, { passive: true });
+  stripHost.addEventListener('touchmove', (e) => { if (e.touches.length === 1) userScrolled(); }, { passive: true });
+  stripHost.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button === 0) stopPlay(); }, true);
+
   function setMode(mode) {
     if (!strip || mode === view.mode) return;
-    const m = judgeMeasure();
+    const m = judgeMeasure(), tick = strip.judgeTick();
     view.mode = mode;
     strip.render();
-    strip.scrollToMeasure(m);
+    if (playback.isPlaying()) scrollToTick(tick); else { strip.scrollToMeasure(m); noteSet(); }
     syncToolbar();
   }
 
@@ -134,6 +172,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     view.ppb = ppb;
     strip.render();
     strip.setScrollX(xAt(tl, tick, view.mode, ppb) + STRIP.pad - JUDGE_AT * visibleWidth());
+    noteSet();
     syncToolbar();
   }
 
@@ -173,10 +212,12 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     e.preventDefault();
+    userScrolled();
     const m = judgeMeasure();
     const atStart = strip.judgeTick() + JUDGE_EPS <= tl.measureTick0[m] + 1;
     const next = e.key === 'ArrowRight' ? m + 1 : atStart ? m - 1 : m;
     strip.scrollToMeasure(next);
+    noteSet();
   }
   document.addEventListener('keydown', onKey);
 
@@ -191,6 +232,11 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       chart = c; marks = mk || []; tl = buildTimeline(chart);
       title.textContent = [chart.title, chart.course && `${chart.course}${chart.level ? `★${chart.level}` : ''}`].filter(Boolean).join('　');
       strip = createStrip(stripHost, { getChart: () => chart, getTimeline: () => tl, getMarks: () => marks, getView: () => view });
+      // 播放中點小節號碼不記錄（避免之後暫停再播放跳回去）；只有暫停狀態下的點擊才當作起點
+      strip.on('tap', (hit) => { if (hit && hit.kind === 'number' && !playback.isPlaying()) lastNumberTap = hit.m; });
+      // 後備偵測：輸入事件白名單以外的捲動（空白鍵、PageDown、觸控板、捲軸拖曳、輔助科技）
+      strip.on('scroll', ({ x }) => { if (playback.isPlaying() && Math.abs(x - lastSetX) > 1) stopPlay(); });
+      bPlay.disabled = false;
       strip.render();
       syncPanel();
       api.strip = strip; api.view = view;
@@ -201,7 +247,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
 
   const api = {
     strip: null, view,
-    destroy() { alive = false; closeMenu(); document.removeEventListener('keydown', onKey); root.replaceChildren(); },
+    destroy() { alive = false; playback.pause(); closeMenu(); document.removeEventListener('keydown', onKey); root.replaceChildren(); },
   };
   return api;
 }
