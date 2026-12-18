@@ -147,9 +147,10 @@ function renderPractice(el, ctx) {
     main.className = 'note-main';
     main.disabled = out;
     const dot = document.createElement('span'); dot.className = 'annot-dot'; dot.style.background = k.color; main.append(dot);
-    const w = document.createElement('b'); w.textContent = rangeLabel(k, ctx.chart); main.append(w);
+    // 有名稱就以名稱為主、位置為輔；沒有名稱就顯示位置
+    const w = document.createElement('b'); w.className = 'prac-name'; w.textContent = k.text || rangeLabel(k, ctx.chart); main.append(w);
     if (out) { const t = document.createElement('span'); t.className = 'note-tag warn'; t.textContent = '超出譜面'; main.append(t); }
-    const txt = document.createElement('span'); txt.className = 'note-text'; txt.textContent = k.text || ''; main.append(txt);
+    const txt = document.createElement('span'); txt.className = 'note-text'; txt.textContent = k.text ? rangeLabel(k, ctx.chart) : ''; main.append(txt);
     main.addEventListener('click', () => ctx.onJump && ctx.onJump(k.m0));
     const stat = document.createElement('span');
     stat.className = 'prac-sum';
@@ -187,6 +188,7 @@ function renderPractice(el, ctx) {
     });
     tg.setAttribute('aria-expanded', String(open));
     act.append(tg);
+    if (!out && ctx.onEditRange) act.append(rowBtn('編輯', '', `編輯${k.text || rangeLabel(k, ctx.chart)}`, () => ctx.onEditRange(k.id)));
     li.append(head, act);
 
     if (open) {

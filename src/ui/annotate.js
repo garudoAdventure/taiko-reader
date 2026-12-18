@@ -126,7 +126,7 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
       lab.append(inp, dot);
       colorRow.append(lab);
     });
-    const text = el('input', 'annot-input', null, { type: 'text', 'aria-label': '說明', placeholder: '說明（可留空）' });
+    const text = el('input', 'annot-input', null, { type: 'text', 'aria-label': '名稱', placeholder: '名稱（可留空）', maxlength: '40' });
     text.value = existing ? existing.text : '';
     const pLab = el('label', 'annot-check');
     const pChk = el('input', null, null, { type: 'checkbox' });
