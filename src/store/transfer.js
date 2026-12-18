@@ -1,4 +1,5 @@
-import { newId, validateChart } from '../model/chart.js';
+import { newId, validateChart, measureTicks } from '../model/chart.js';
+import { RANGE_COLORS, STATUSES } from '../model/annotations.js';
 
 const FORMAT = 'taiko-reader';
 const VERSION = 1;
@@ -7,6 +8,30 @@ const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 
 export function buildExport(chart, marks, logs) {
   return { format: FORMAT, version: VERSION, chart, marks, logs };
+}
+
+// 畫面會直接用這些欄位算座標與設定樣式，所以匯入時就擋掉不合法的值
+const inMeasures = (m, measures) => Number.isInteger(m) && m >= 0 && m < measures.length;
+// 小節筆記與範圍可超出譜面（閱讀器標示「超出譜面」），只要求非負整數
+const isIdx = (m) => Number.isInteger(m) && m >= 0;
+function markProblem(mk, measures) {
+  if (mk.kind === 'mnote') {
+    if (!isIdx(mk.m)) return '備份檔的小節筆記小節不正確';
+    if (typeof mk.text !== 'string') return '備份檔的小節筆記缺少文字';
+  } else if (mk.kind === 'range') {
+    if (!isIdx(mk.m0) || !isIdx(mk.m1) || mk.m0 > mk.m1) return '備份檔的範圍標記小節不正確';
+    if (!RANGE_COLORS.includes(mk.color)) return '備份檔的範圍標記顏色不正確';
+    if (!STATUSES.includes(mk.status)) return '備份檔的範圍標記狀態不正確';
+    if (mk.text !== undefined && typeof mk.text !== 'string') return '備份檔的範圍標記說明不正確';
+  } else if (mk.kind === 'hands') {
+    if (!isObj(mk.map)) return '備份檔的手順資料格式不正確';
+    if (!inMeasures(mk.m, measures)) return '備份檔的手順指到不存在的小節';
+    const len = measureTicks(measures[mk.m]);
+    for (const [t, h] of Object.entries(mk.map)) {
+      if (!/^\d+$/.test(t) || Number(t) >= len || (h !== 'L' && h !== 'R')) return '備份檔的手順內容不正確';
+    }
+  }
+  return null;
 }
 
 export function parseImport(text) {
@@ -26,7 +51,8 @@ export function parseImport(text) {
     if (!isObj(mk) || typeof mk.id !== 'string' || !mk.id) return { ok: false, error: '備份檔的筆記缺少編號' };
     if (mk.songId !== data.chart.id) return { ok: false, error: '備份檔的筆記不屬於這首歌' };
     if (!KINDS.includes(mk.kind)) return { ok: false, error: '備份檔的筆記種類不明' };
-    if (mk.kind === 'hands' && !isObj(mk.map)) return { ok: false, error: '備份檔的手順資料格式不正確' };
+    const bad = markProblem(mk, data.chart.measures);
+    if (bad) return { ok: false, error: bad };
   }
   for (const lg of data.logs) {
     if (!isObj(lg) || typeof lg.id !== 'string' || !lg.id) return { ok: false, error: '備份檔的練習紀錄缺少編號' };

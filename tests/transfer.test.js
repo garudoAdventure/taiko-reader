@@ -98,3 +98,29 @@ test('importBundle 寫入譜面、筆記、紀錄；覆蓋時清掉舊的多餘�
   assert.deepEqual((await repo.listLogs(c.id)).map((l) => l.id), ['l1']);
   assert.equal((await repo.listSongs()).length, 1);
 });
+
+test('F3 parseImport：筆記的小節、顏色、狀態、手順位置都要合法', () => {
+  const { c, marks, logs } = fixture();
+  const bad = (f) => { const ex = structuredClone(buildExport(c, marks, logs)); f(ex); const r = parseImport(text(ex)); assert.equal(r.ok, false); assert.ok(r.error); return r.error; };
+  bad((e) => { e.marks[0].m = 1.5; });
+  bad((e) => { e.marks[0].m = -1; });
+  bad((e) => { e.marks[0].text = 5; });
+  bad((e) => { e.marks[1].m0 = '0'; });
+  bad((e) => { e.marks[1].m0 = 1; e.marks[1].m1 = 0; });
+  bad((e) => { e.marks[1].color = 'red;background:url(x)'; });
+  bad((e) => { e.marks[1].status = 'zzz'; });
+  bad((e) => { delete e.marks[1].status; });
+  bad((e) => { e.marks[2].m = 7; });
+  bad((e) => { e.marks[2].map = { '-1': 'L' }; });
+  bad((e) => { e.marks[2].map = { '1.5': 'L' }; });
+  bad((e) => { e.marks[2].map = { 0: 'X' }; });
+  bad((e) => { e.marks[2].map = { 99999: 'L' }; });
+});
+
+test('超出譜面的小節筆記與範圍仍可匯入（之後標示「超出譜面」）', () => {
+  const { c, marks, logs } = fixture();
+  const ex = structuredClone(buildExport(c, marks, logs));
+  ex.marks[0].m = 5; ex.marks[1].m0 = 2; ex.marks[1].m1 = 9;
+  const r = parseImport(text(ex));
+  assert.equal(r.ok, true, r.error);
+});

@@ -221,7 +221,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   function startPlay() {
     let from = lastNumberTap != null ? tl.measureTick0[Math.min(lastNumberTap, tl.measureTick0.length - 1)] : strip.judgeTick();
     lastNumberTap = null;
-    if (from >= tl.totalTicks - 1) from = 0;
+    if (from >= tl.totalTicks - 48) from = 0; // 一拍內視為已到結尾（捲動寬度取整可能差幾個 tick）
     scrollToTick(from);
     playback.play(from);
     syncPlay();
