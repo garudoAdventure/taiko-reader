@@ -31,7 +31,11 @@ html, body { height: 100%; overflow-x: hidden; }
 .reader { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .toolbar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); flex: none; }
 .toolbar > * { flex: none; }
-.toolbar > .song-title { flex: 1 1 0; min-width: 120px; }
+.tb-mid { display: flex; align-items: center; gap: 6px; flex: 1 1 0; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.tb-mid > * { flex: none; }
+.toolbar > .song-title, .tb-mid > .song-title { flex: 1 1 120px; min-width: 0; }
+.imp-save { flex: 0 1 auto; min-width: 0; margin-left: auto; font-size: 13px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-save.bad { color: #b3261e; }
 .song-title { font-size: 15px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu { position: fixed; z-index: 50; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 6px 20px rgb(0 0 0 / .3); }
 .menu-item { border: 0; text-align: left; }

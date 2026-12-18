@@ -52,7 +52,10 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const bUndo = button('↶', '', { disabled: '', 'aria-label': '復原', title: '復原（Ctrl＋Z）' });
   const bRedo = button('↷', '', { disabled: '', 'aria-label': '重做', title: '重做（Ctrl＋Shift＋Z）' });
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
-  bar.append(back, title, bMode, zoomGrp, bPlay, bHands, bUndo, bRedo, bMore);
+  // 中間的控制項放進可橫向捲動的群組：標題先縮短（省略號），再不夠就捲動；← 與 ⋯ 固定在兩端、不會被裁掉
+  const mid = el('div', 'tb-mid');
+  mid.append(title, bMode, zoomGrp, bPlay, bHands, bUndo, bRedo);
+  bar.append(back, mid, bMore);
 
   // 「⋯」選單：匯出、編輯譜面
   let menu = null;
