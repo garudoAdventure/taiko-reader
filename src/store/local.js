@@ -1,11 +1,11 @@
 // 獨立 App（不在 claude.ai 裡）用的本機能力：資料與原圖存在這台裝置的 IndexedDB
 const DB_NAME = 'taiko-reader';
-const STORES = ['songs', 'charts', 'marks', 'logs', 'assets'];
+const STORES = ['songs', 'charts', 'marks', 'logs', 'prefs', 'assets'];
 const clone = (x) => structuredClone(x);
 
 function openDb(idb = globalThis.indexedDB) {
   return new Promise((resolve, reject) => {
-    const req = idb.open(DB_NAME, 1);
+    const req = idb.open(DB_NAME, 2); // v2：加 prefs
     req.onupgradeneeded = () => {
       for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s);
     };

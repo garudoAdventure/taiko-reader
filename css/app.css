@@ -206,3 +206,6 @@ html, body { height: 100%; overflow-x: hidden; }
 .btn.danger { color: #b3261e; border-color: #b3261e; }
 .songlist .song-title { font-size: 17px; }
 
+/* 雲端同步 */
+.sync-form { display: grid; gap: 8px; min-width: min(320px, 80vw); }
+.sync-note { margin: 0; font-size: 13px; color: var(--mute); line-height: 1.5; }

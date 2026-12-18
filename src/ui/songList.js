@@ -1,5 +1,6 @@
 import { openDialog } from './dialog.js';
 import { parseImport, exportSong, resolveImport, importBundle } from '../store/transfer.js';
+import { authErrorMessage } from '../store/cloud.js';
 
 const READ_TIMEOUT_MS = 10000;
 
@@ -71,7 +72,10 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
     fileInput.value = '';
     if (f) importBackup(f);
   });
-  bar.append(heading, bNew, bBackup, fileInput);
+  // 雲端同步（只有獨立 App 且設定了 Firebase 才有 ctx.sync）
+  const bSync = button('', 'sync-btn');
+  bSync.addEventListener('click', () => (ctx.sync && ctx.sync.user ? accountDialog() : signInDialog()));
+  bar.append(heading, bNew, bBackup, bSync, fileInput);
   const msg = el('p', 'list-msg', '', { role: 'status' });
   const listHost = el('div', 'list-body');
   wrap.append(bar, msg, listHost);
@@ -81,15 +85,67 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
 
   function renderMsg() {
     const bootText = ctx.repo ? '' : ctx.state === 'failed' ? `啟動失敗：${ctx.detail || ''}` : STATE_TEXT[ctx.state] || '';
-    const text = loadError || bootText || notice;
-    const kind = loadError || ['nodb', 'timeout', 'failed'].includes(ctx.state) ? 'error' : noticeKind;
+    const text = loadError || bootText || notice || (ctx.sync && ctx.sync.error) || '';
+    const kind = loadError || ['nodb', 'timeout', 'failed'].includes(ctx.state) || (!notice && ctx.sync && ctx.sync.error) ? 'error' : noticeKind;
     msg.textContent = text;
     msg.hidden = !text;
     msg.className = `list-msg ${kind}`;
     msg.setAttribute('role', kind === 'error' ? 'alert' : 'status');
   }
 
+  function renderSync() {
+    const sy = ctx.sync;
+    bSync.hidden = !sy || !sy.cloud;
+    if (bSync.hidden) return;
+    bSync.textContent = sy.user ? '☁ 已同步' : '☁ 登入同步';
+    bSync.title = sy.user ? `已登入：${sy.user.email || ''}` : '登入後，手機和電腦的譜面與筆記會自動同步';
+  }
+
+  async function signInDialog() {
+    const cloud = ctx.sync && ctx.sync.cloud;
+    if (!cloud) return;
+    const body = el('div', 'sync-form');
+    const email = el('input', 'annot-input', null, { type: 'email', autocomplete: 'email', 'aria-label': 'Email', placeholder: 'Email' });
+    const pw = el('input', 'annot-input', null, { type: 'password', autocomplete: 'current-password', 'aria-label': '密碼', placeholder: '密碼（至少 6 個字元）' });
+    body.append(
+      el('p', 'sync-note', '登入後，譜面、筆記、練習紀錄和 HS 設定會在所有登入同一帳號的裝置間自動同步（原圖不同步）。這台裝置原有的資料會併進帳號。'),
+      email, pw,
+    );
+    const choice = await openDialog({
+      title: '登入同步',
+      body,
+      actions: [
+        { label: '取消', value: null },
+        { label: '用 Google 登入', value: 'google' },
+        { label: '註冊新帳號', value: 'signup' },
+        { label: '登入', value: 'email', primary: true },
+      ],
+    });
+    if (!choice) return;
+    try {
+      say('登入中…');
+      if (choice === 'google') await cloud.signInGoogle();
+      else if (choice === 'signup') await cloud.signUpEmail(email.value.trim(), pw.value);
+      else await cloud.signInEmail(email.value.trim(), pw.value);
+      say('');
+    } catch (e) {
+      const text = authErrorMessage(e);
+      if (text) say(text, 'error'); else say('');
+    }
+  }
+
+  async function accountDialog() {
+    const sy = ctx.sync;
+    const body = el('div', 'sync-form');
+    body.append(el('p', 'sync-note', `目前登入：${sy.user.email || '（無 Email）'}。資料會自動同步；離線時的修改會在連上網路後補傳。`));
+    const choice = await openDialog({ title: '同步', body, actions: [{ label: '登出', value: 'out' }, { label: '關閉', value: null, primary: true }] });
+    if (choice === 'out') {
+      try { await sy.cloud.signOut(); say('已登出，現在顯示的是這台裝置本機的資料'); } catch (e) { say(`登出失敗：${e && e.message ? e.message : e}`, 'error'); }
+    }
+  }
+
   function renderList() {
+    renderSync();
     renderMsg();
     const canWrite = !!ctx.repo;
     bNew.disabled = !canWrite; bBackup.disabled = !canWrite;

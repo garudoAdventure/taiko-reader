@@ -1,5 +1,7 @@
 import { createRepo, memoryBackend, claudeBackend } from './store/repo.js';
 import { idbBackend, localAssets, localDownloads } from './store/local.js';
+import { createCloud, mergeInto } from './store/cloud.js';
+import { FIREBASE_CONFIG } from './store/firebase-config.js';
 import { mountReader } from './ui/reader.js';
 import { mountImporter } from './ui/importer.js';
 import { closeAllDialogs } from './ui/dialog.js';
@@ -92,7 +94,8 @@ async function boot() {
     }
     ctx.caps.assets = localAssets(backend);
     ctx.caps.downloads = localDownloads();
-    ctx.repo = createRepo(backend);
+    if (FIREBASE_CONFIG) await startSync(backend);
+    if (!ctx.repo) ctx.repo = createRepo(backend);
     ctx.state = 'ready';
     changed();
     return;
@@ -121,6 +124,33 @@ async function boot() {
   ctx.repo = createRepo(claudeBackend(got.db, got.uid));
   ctx.state = 'ready';
   changed();
+}
+
+// 雲端同步：登入時用 Firestore（第一次登入會把這台裝置原有的資料併上去），沒登入就用本機資料
+async function startSync(local) {
+  let cloud;
+  try { cloud = await withTimeout(createCloud(FIREBASE_CONFIG), 15000); } catch (e) {
+    ctx.sync = { cloud: null, user: null, error: '無法載入同步功能，目前只用這台裝置的資料（請連上網路後重新開啟）' };
+    return;
+  }
+  ctx.sync = { cloud, user: null, error: '' };
+  async function use(u) {
+    ctx.sync.user = u || null;
+    ctx.sync.error = '';
+    if (!u) { ctx.repo = createRepo(local); return; }
+    const be = cloud.backend(u.uid), key = `taiko.reader.merged.${u.uid}`;
+    try {
+      if (!localStorage.getItem(key)) { await mergeInto(local, be); localStorage.setItem(key, '1'); }
+    } catch (e) { ctx.sync.error = `把這台裝置的資料併到雲端時失敗：${e && e.message ? e.message : e}`; }
+    ctx.repo = createRepo(be);
+  }
+  try { await use(await withTimeout(cloud.ready(), 10000)); } catch { await use(null); }
+  // 之後登入／登出（第一次回報與上面相同的使用者時直接略過）
+  cloud.onUser(async (u) => {
+    if ((u && u.uid) === (ctx.sync.user && ctx.sync.user.uid)) return;
+    await use(u);
+    route();
+  });
 }
 
 window.addEventListener('hashchange', route);

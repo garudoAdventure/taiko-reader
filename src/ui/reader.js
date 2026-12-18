@@ -273,11 +273,13 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   bMode.addEventListener('click', () => setMode(view.mode === 'game' ? 'even' : 'game'));
 
   // 這首歌的 HS 倍率：音符間距（與播放捲動速度）跟著放大縮小，判定線上的位置不變
-  function setSongHs(next) {
+  // fromRepo：從（雲端）設定讀到的值，只套用不回存
+  function setSongHs(next, fromRepo = false) {
     const v = clampHs(next);
     if (!strip || v === songHs) return;
     const tick = strip.judgeTick();
     songHs = v; saveSongHs(songId, v);
+    if (!fromRepo && repo.putSongPref) repo.putSongPref({ id: songId, hs: v }).catch(() => {});
     view.ppb = PPB * v;
     strip.render();
     strip.scrollToTick(tick);
@@ -391,6 +393,8 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       syncToolbar();
       syncPanel();
       api.strip = strip; api.view = view;
+      // HS 倍率：先用這台裝置記的值顯示，再以帳號裡的設定為準（同步用）
+      if (repo.getSongPref) repo.getSongPref(songId).then((p) => { if (alive && p && Number.isFinite(p.hs)) setSongHs(p.hs, true); }).catch(() => {});
     } catch (err) {
       if (alive) title.textContent = `無法讀取譜面：${err && err.message ? err.message : err}`;
     }

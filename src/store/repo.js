@@ -1,6 +1,6 @@
 import { localStamp } from '../model/chart.js';
 
-const COLLS = { songs: 'songs', charts: 'charts', marks: 'marks', logs: 'logs' };
+const COLLS = { songs: 'songs', charts: 'charts', marks: 'marks', logs: 'logs', prefs: 'prefs' };
 const clone = (x) => structuredClone(x);
 
 export function memoryBackend(seed = {}) {
@@ -92,7 +92,11 @@ export function createRepo(backend) {
       ]);
       await backend.del(COLLS.charts, id);
       await backend.del(COLLS.songs, id);
+      await backend.del(COLLS.prefs, id);
     },
+    // 每首歌的個人設定（目前只有 hs 倍率）：{ id: songId, hs }
+    getSongPref(id) { return backend.get(COLLS.prefs, id); },
+    putSongPref(pref) { return backend.put(COLLS.prefs, pref.id, pref); },
     listMarks(songId) { return backend.where(COLLS.marks, 'songId', songId); },
     putMark(mark) { return backend.put(COLLS.marks, mark.id, mark); },
     delMark(id) { return backend.del(COLLS.marks, id); },
