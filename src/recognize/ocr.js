@@ -85,6 +85,7 @@ export function mergeOcr(draft, results) {
   const balloons = new Map();
   for (const r of results || []) {
     if (!r) continue;
+    if (r.failed) for (let m = r.failed.mFirst - 1; m <= r.failed.mLast - 1; m++) if (m >= 0 && m < chart.measures.length) addFlag(m, 'label');
     if (r.title && !chart.title) chart.title = r.title;
     if (r.course && !chart.course) chart.course = r.course;
     if (r.level && !chart.level) chart.level = r.level;
@@ -129,22 +130,34 @@ function toPng(c) {
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob failed'))), 'image/png'));
 }
 
-export async function readText(sample, canvas, boxes) {
+// 讀不到的段落：留下空結果並記錄範圍，mergeOcr 會把這些小節標成「文字讀取不一致」請使用者檢查。
+// 只有每一段都失敗（或被中止）才回傳 null。signal 中止時立刻停手，不再花使用者的用量
+export async function readText(sample, canvas, boxes, { signal } = {}) {
   if (!sample) return null;
-  try {
-    const chunks = chunkRows(boxes);
-    const results = [];
-    for (let i = 0; i < chunks.length; i++) {
-      const ch = chunks[i];
+  const chunks = chunkRows(boxes);
+  const results = [];
+  let okCount = 0, denied = false;
+  for (let i = 0; i < chunks.length; i++) {
+    if (signal && signal.aborted) return null;
+    const ch = chunks[i];
+    // 使用者不同意（或授權被撤銷）就不要每一段再問一次
+    if (denied) { results.push({ labels: [], balloons: [], failed: { mFirst: ch.mFirst, mLast: ch.mLast } }); continue; }
+    try {
       const h = Math.max(1, Math.round(ch.y1 - ch.y0));
       const c = makeCanvas(canvas.width, h);
       c.getContext('2d').drawImage(canvas, 0, ch.y0, canvas.width, h, 0, 0, canvas.width, h);
       const blob = await toPng(c);
-      const value = await sample.json(buildOcrPrompt(ch, i === 0), { images: [blob], modelTier: 'default' });
+      const opts = { images: [blob], modelTier: 'default' };
+      if (signal) opts.signal = signal;
+      const value = await sample.json(buildOcrPrompt(ch, i === 0), opts);
       results.push(parseOcr(value, ch.mFirst, ch.mLast));
+      okCount++;
+    } catch (e) {
+      if (signal && signal.aborted) return null;
+      console.warn(`讀取第 ${ch.mFirst}–${ch.mLast} 小節的文字失敗：${(e && (e.code || e.message)) || e}`);
+      if (e && (e.code === 'not_granted' || e.code === 'revoked')) denied = true;
+      results.push({ labels: [], balloons: [], failed: { mFirst: ch.mFirst, mLast: ch.mLast } });
     }
-    return results;
-  } catch {
-    return null;
   }
+  return chunks.length && okCount === 0 ? null : results;
 }

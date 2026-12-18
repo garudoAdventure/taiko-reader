@@ -106,3 +106,43 @@ test('readText：sample 為 null 或拒絕 → null', async () => {
     assert.deepEqual(res[1].labels, []);
   } finally { delete globalThis.OffscreenCanvas; }
 });
+
+function withFakeCanvas(fn) {
+  return async () => {
+    globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; }
+      getContext() { return { drawImage() {} }; } async convertToBlob() { return { png: true }; } };
+    const warn = console.warn; const warnings = [];
+    console.warn = (...a) => warnings.push(a.join(' '));
+    try { await fn(warnings); } finally { delete globalThis.OffscreenCanvas; console.warn = warn; }
+  };
+}
+const canvas10 = { width: 10, height: 10 };
+
+test('F4：某一段失敗時保留成功的段落，失敗的段落標記 label 並警告錯誤碼', withFakeCanvas(async (warnings) => {
+  let n = 0;
+  const sample = { json: async () => { n++; if (n === 2) throw { code: 'rate_limited', message: 'x' }; return { labels: [{ measure: n === 1 ? 1 : 9, bpm: 120 }] }; } };
+  const res = await readText(sample, canvas10, rows40);
+  assert.equal(res.length, 5);
+  assert.equal(res.filter((r) => !r.failed).length, 4);
+  assert.deepEqual(res[1].failed, { mFirst: 9, mLast: 16 });
+  assert.ok(warnings.some((w) => w.includes('rate_limited')));
+  const out = mergeOcr(draft(), res);
+  assert.equal(out.events[0].bpm, 120);
+  for (let m = 8; m <= 15; m++) assert.ok(out.flags[m].includes('label'), `第 ${m + 1} 小節應標記`);
+  assert.ok(!out.flags[16]);
+}));
+
+test('F4：全部失敗才回傳 null；不同意時不再逐段詢問', withFakeCanvas(async () => {
+  let calls = 0;
+  const sample = { json: async () => { calls++; throw { code: 'not_granted', message: 'no' }; } };
+  assert.equal(await readText(sample, canvas10, rows40), null);
+  assert.equal(calls, 1);
+}));
+
+test('F4：signal 傳給 sample.json，中止後停止呼叫', withFakeCanvas(async () => {
+  const ac = new AbortController(); const seen = []; let calls = 0;
+  const sample = { json: async (p, o) => { calls++; seen.push(o.signal); if (calls === 2) ac.abort(); return { labels: [] }; } };
+  assert.equal(await readText(sample, canvas10, rows40, { signal: ac.signal }), null);
+  assert.equal(calls, 2);
+  assert.ok(seen.every((s) => s === ac.signal));
+}));

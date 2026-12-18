@@ -7,6 +7,8 @@ import { readText, mergeOcr } from '../recognize/ocr.js';
 import { drawRange, readColors } from './strip.js';
 import { STRIP } from './geometry.js';
 import { openMeasureEditor, handWrites } from './measureEditor.js';
+import { openDialog } from './dialog.js';
+import { withTimeout } from './songList.js';
 
 const PER_ROW = 4;
 const PPB = 40;
@@ -72,6 +74,76 @@ export function stepSuspicious(list, current, dir) {
   return [...list].reverse().find((m) => m < current) ?? list[list.length - 1];
 }
 
+// 存檔的 source.boxes 是 [x0,y0,x1,y1,row]（舊檔沒有 row：x 往回跳就是下一列）。
+// 還原成辨識時的 box 物件；格式不對或小節數對不上就回傳 null（不顯示原圖）
+export function boxesFromSource(source, n) {
+  const raw = source && source.boxes;
+  if (!Array.isArray(raw) || raw.length !== n || n === 0) return null;
+  const out = [];
+  let row = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const b = raw[i];
+    if (!Array.isArray(b) || b.length < 4 || !b.slice(0, 4).every(Number.isFinite) || b[2] <= b[0] || b[3] <= b[1]) return null;
+    if (Number.isFinite(b[4])) row = b[4];
+    else if (i > 0 && b[0] < raw[i - 1][0]) row += 1;
+    out.push({ x0: b[0], y0: b[1], x1: b[2], y1: b[3], row });
+  }
+  return out;
+}
+
+// 原圖網址：只接受同源網址（匯入的備份檔可能帶別人的網址），否則用 assetId 組 /_blob/<id>
+export function sourceImageUrl(source, origin = globalThis.location && globalThis.location.origin) {
+  if (!source) return null;
+  const u = source.assetUrl;
+  if (typeof u === 'string' && u) {
+    if (/^\/(?![/\\])\S*$/.test(u)) return u;
+    try { const x = new URL(u); if (origin && x.origin === origin) return x.href; } catch { /* 不是網址就略過 */ }
+  }
+  if (typeof source.assetId === 'string' && /^[\w.~:@+-]+$/.test(source.assetId)) return `/_blob/${source.assetId}`;
+  return null;
+}
+
+// 修改即時保存：debounce 後依序存檔；存檔中又有修改就接著再存一次。
+// run() 回傳 { state: 'saved' | 'partial' | 'invalid', message? }；丟錯誤＝'error'
+export function createAutosaver({ run, delay = 800, onState = () => {} }) {
+  let timer = null, running = null, dirty = false, failed = false;
+  async function loop() {
+    while (dirty) {
+      dirty = false; onState({ state: 'saving' });
+      try {
+        const r = await run();
+        failed = r.state === 'invalid';
+        onState(r);
+      } catch (e) { failed = true; onState({ state: 'error', message: e && e.message ? e.message : String(e) }); }
+    }
+  }
+  const kick = () => { if (!running) running = loop().finally(() => { running = null; }); return running; };
+  return {
+    touch() { dirty = true; clearTimeout(timer); timer = setTimeout(() => { timer = null; kick(); }, delay); },
+    // 立刻存掉待存的修改並等它結束
+    async flush() { if (timer) { clearTimeout(timer); timer = null; } if (dirty) kick(); if (running) await running; },
+    // 不再存待存的修改，只等進行中的那次結束
+    async settle() { if (timer) { clearTimeout(timer); timer = null; } dirty = false; failed = false; if (running) await running; },
+    hasUnsaved: () => dirty || !!timer || failed,
+  };
+}
+
+function loadImageCanvas(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        c.getContext('2d').drawImage(img, 0, 0);
+        resolve(c);
+      } catch (e) { reject(e); }
+    };
+    img.onerror = () => reject(new Error('原圖載入失敗'));
+    img.src = url;
+  });
+}
+
 // ---- 畫面 ----
 
 function el(tag, cls, text, attrs) {
@@ -105,15 +177,53 @@ async function decodeToCanvas(file) {
 }
 
 export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
-  let alive = true, draft = null, tl = null, file = null, sourceCanvas = null, boxes = null;
+  let alive = true, draft = null, tl = null, file = null, sourceCanvas = null, boxes = null, savedId = null;
   let groups = [], cards = [], susp = [], cur = -1, editor = null;
+  const abort = new AbortController(); // 離開畫面時中止進行中的 OCR，不再花使用者的用量
   let colors = readColors(document.documentElement);
 
   const wrap = el('div', 'importer');
   const bar = el('div', 'toolbar');
   const back = button('← 返回', 'back', { 'aria-label': '返回' });
-  back.addEventListener('click', () => { location.hash = ''; });
-  bar.append(back, el('h1', 'song-title', editSongId ? '編輯譜面' : '匯入譜面'));
+  const saveState = el('span', 'imp-save', '', { role: 'status', 'aria-live': 'polite' });
+  bar.append(back, el('h1', 'song-title', editSongId ? '編輯譜面' : '匯入譜面'), saveState);
+
+  // 編輯既有譜面：修改即時保存（只在 validateChart 通過時存）；新匯入：到「完成」才進 db
+  const saver = editSongId ? createAutosaver({
+    async run() {
+      const problems = validateChart(draft);
+      if (problems.length) return { state: 'invalid', message: problems[0] };
+      const { handsError } = await persist();
+      return handsError ? { state: 'partial', message: handsError } : { state: 'saved' };
+    },
+    onState(r) {
+      if (!alive) return;
+      saveState.classList.toggle('bad', r.state !== 'saved' && r.state !== 'saving');
+      saveState.textContent = { saving: '儲存中…', saved: '已儲存', partial: r.message, invalid: `尚未儲存：${r.message}`, error: `無法儲存：${r.message}` }[r.state] || '';
+    },
+  }) : null;
+  const touched = () => { if (saver) saver.touch(); };
+  const unsaved = () => (saver ? saver.hasUnsaved() : !!draft && !savedId);
+
+  // 儲存譜面，再整理手順標記（音符被修正掉之後對應的手順要一起處理）。手順整理失敗不代表譜面沒存
+  async function persist() {
+    const saved = await repo.saveChart(draft);
+    try {
+      const w = handWrites((await repo.listMarks(saved.id)).filter((k) => k.kind === 'hands'), saved);
+      await Promise.all([...w.put.map((d) => repo.putMark(d)), ...w.del.map((id) => repo.delMark(id))]);
+    } catch (e) { return { saved, handsError: `譜面已儲存，但手順整理失敗：${e && e.message ? e.message : e}` }; }
+    return { saved, handsError: null };
+  }
+
+  back.addEventListener('click', async () => {
+    if (saver) await saver.flush();
+    if (unsaved()) {
+      const p = el('p', null, editSongId ? '目前的修改有問題，還沒有存到。離開會失去這些修改。' : '這次匯入還沒有儲存，離開會失去辨識與修正的結果。');
+      const ok = await openDialog({ title: editSongId ? '放棄尚未儲存的修改？' : '放棄這次匯入？', body: p, actions: [{ label: '繼續編輯', value: 'stay', primary: true }, { label: '放棄', value: 'leave' }] });
+      if (ok !== 'leave' || !alive) return;
+    }
+    location.hash = '';
+  });
   const body = el('div', 'imp-body');
   wrap.append(bar, body);
   root.replaceChildren(wrap);
@@ -176,11 +286,11 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
       let results = null;
       if (caps.sample) {
         prog.text('請 Claude 讀取 HS／BPM…（第一次會詢問是否同意）');
-        results = await readText(caps.sample, sourceCanvas, boxes);
+        results = await readText(caps.sample, sourceCanvas, boxes, { signal: abort.signal });
         if (!alive) return;
       }
       draft = mergeOcr(base, results);
-      draft.source = { assetId: null, width: sourceCanvas.width, height: sourceCanvas.height, boxes: boxes.map((b) => [b.x0, b.y0, b.x1, b.y1]) };
+      draft.source = { assetId: null, width: sourceCanvas.width, height: sourceCanvas.height, boxes: boxes.map((b) => [b.x0, b.y0, b.x1, b.y1, b.row]) };
       showReview(results === null ? '無法自動讀取，請手動填寫 BPM／HS' : '');
     } catch (e) {
       if (alive) showUpload(`發生錯誤：${e && e.message ? e.message : e}`);
@@ -251,7 +361,7 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
       else if (!(e.bpm > 0) && i < 0) fl.push('nobpm');
       if (!fl.length) delete draft.flags[0];
       tl = buildTimeline(draft);
-      refreshStatus(); repaint();
+      refreshStatus(); repaint(); touched();
     }
     for (const f of [fTitle, fCourse, fLevel, fBpm, fHs]) f.addEventListener('input', applyHead);
 
@@ -340,7 +450,7 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
           tl = buildTimeline(draft);
           const c = cards.find((x) => mm >= x.g.m0 && mm <= x.g.m1);
           refreshStatus(); repaint(); if (c) paintCrop(c);
-          showWhere();
+          showWhere(); touched();
         },
         onNavigate(mm) { select(mm); },
         onClose() { editor = null; },
@@ -351,32 +461,33 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
     bEdit.addEventListener('click', () => openEditor(cur >= 0 ? cur : 0));
 
     done.addEventListener('click', async () => {
+      if (savedId) { location.hash = `#song-${savedId}`; return; }
       if (validateChart(draft).length) return;
       done.disabled = true; done.textContent = '儲存中…'; saveMsg.hidden = true;
       try {
-        let uploadFailed = false;
+        if (saver) await saver.settle();
+        const notes = [];
+        // assets 可能晚到：按下完成時才讀 caps
         if (file && caps.assets && !draft.source.assetId) {
           try {
             const r = await caps.assets.upload(file);
             draft.source.assetId = typeof r === 'string' ? r : (r && (r.id ?? r.assetId)) ?? null;
-          } catch { uploadFailed = true; }
+            if (r && typeof r === 'object' && typeof r.url === 'string') draft.source.assetUrl = r.url;
+          } catch { notes.push('已儲存。原圖上傳失敗，之後無法對照原圖'); }
         }
         if (!draft.title) draft.title = '未命名譜面';
-        const saved = await repo.saveChart(draft);
-        // 音符被修正掉之後，對應的手順標記要一起整理
-        const w = handWrites((await repo.listMarks(saved.id)).filter((k) => k.kind === 'hands'), saved);
-        await Promise.all([...w.put.map((d) => repo.putMark(d)), ...w.del.map((id) => repo.delMark(id))]);
+        const result = await persist();
+        savedId = result.saved.id;
         if (!alive) return;
-        if (uploadFailed) {
+        if (result.handsError) notes.push(result.handsError);
+        if (notes.length) {
           // 已儲存，但讓使用者先看到提示再前往閱讀器
-          saveMsg.textContent = '已儲存。原圖上傳失敗，之後無法對照原圖';
+          saveMsg.textContent = notes.join('；');
           saveMsg.hidden = false;
           done.textContent = '前往閱讀器'; done.disabled = false;
-          done.replaceWith(done.cloneNode(true));
-          foot.querySelector('.primary').addEventListener('click', () => { location.hash = `#song-${saved.id}`; });
           return;
         }
-        location.hash = `#song-${saved.id}`;
+        location.hash = `#song-${savedId}`;
       } catch (e) {
         if (!alive) return;
         saveMsg.textContent = `無法儲存：${e && e.message ? e.message : e}（可能需要登入 claude.ai 才能存檔）`;
@@ -399,15 +510,30 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
 
   if (editSongId) {
     setBody(el('p', 'imp-status', '載入譜面…', { role: 'status' }));
-    repo.getChart(editSongId).then((c) => {
+    repo.getChart(editSongId).then(async (c) => {
       if (!alive) return;
       if (!c) { setBody(el('p', 'imp-error', '找不到這首歌', { role: 'alert' })); return; }
       draft = structuredClone(c); draft.flags ||= {}; draft.events ||= [];
+      // 原圖：找得到就載入並還原框；任何一步失敗就退回只顯示辨識結果
+      const url = sourceImageUrl(draft.source), restored = boxesFromSource(draft.source, draft.measures.length);
+      if (url && restored) {
+        setBody(el('p', 'imp-status', '載入原圖…', { role: 'status' }));
+        try { sourceCanvas = await withTimeout(loadImageCanvas(url), 15000); boxes = restored; } catch { sourceCanvas = null; boxes = null; }
+        if (!alive) return;
+      }
       showReview('');
+      if (saver) saveState.textContent = '已儲存';
     }).catch((e) => { if (alive) setBody(el('p', 'imp-error', `無法讀取譜面：${e && e.message ? e.message : e}`, { role: 'alert' })); });
   } else {
     showUpload('');
   }
 
-  return { destroy() { alive = false; if (editor) editor.close(); root.replaceChildren(); } };
+  return {
+    destroy() {
+      alive = false; abort.abort();
+      if (editor) editor.close();
+      if (saver) saver.flush(); // 離開前把待存的修改存掉
+      root.replaceChildren();
+    },
+  };
 }
