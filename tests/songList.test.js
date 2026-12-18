@@ -36,3 +36,11 @@ test('exportErrorMessage：declined 不顯示、rate_limited 請稍候、其他�
   assert.equal(exportErrorMessage({ code: 'unavailable', message: '壞了' }), '匯出失敗：壞了');
   assert.equal(exportErrorMessage(new Error('e')), '匯出失敗：e');
 });
+
+import { shouldReroute } from '../src/ui/songList.js';
+test('I1：只有等 repo 的清單在 repo 到時才重跑路由', () => {
+  assert.equal(shouldReroute(true, { x: 1 }), true);
+  assert.equal(shouldReroute(true, null), false);   // 還沒有 repo
+  assert.equal(shouldReroute(false, { x: 1 }), false); // 閱讀器／匯入畫面不重掛
+  assert.equal(shouldReroute(false, null), false);
+});

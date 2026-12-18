@@ -30,6 +30,10 @@ const el = (tag, cls, text, attrs) => {
 };
 const button = (label, cls, attrs) => el('button', `btn ${cls || ''}`.trim(), label, { type: 'button', ...attrs });
 
+// 只有「正在等 repo 的清單」在 repo 到了（null → 非 null）才重跑路由；
+// 其他畫面不能因為晚到的能力被重掛（會毀掉匯入中的工作、播放與復原紀錄）
+export function shouldReroute(waiting, repo) { return !!(waiting && repo); }
+
 export function withTimeout(promise, ms) {
   let timer;
   const t = new Promise((_, rej) => { timer = setTimeout(() => rej(Object.assign(new Error('timeout'), { timeout: true })), ms); });

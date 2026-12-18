@@ -2,7 +2,7 @@ import { createRepo, memoryBackend, claudeBackend } from './store/repo.js';
 import { mountReader } from './ui/reader.js';
 import { mountImporter } from './ui/importer.js';
 import { closeAllDialogs } from './ui/dialog.js';
-import { mountSongList, parseRoute, withTimeout } from './ui/songList.js';
+import { mountSongList, parseRoute, withTimeout, shouldReroute } from './ui/songList.js';
 
 const app = document.getElementById('app');
 const DEV = typeof window.claude === 'undefined';
@@ -19,13 +19,14 @@ function show(mount) {
   closeAllDialogs();
   if (current) current.destroy();
   current = null;
+  waiting = false;
   current = mount();
   return current;
 }
 
 function showList(message, isWaiting = false) {
-  waiting = isWaiting;
   show(() => mountSongList(app, ctx, { message }));
+  waiting = isWaiting; // show() 會清掉旗標，所以放在掛上畫面之後
 }
 
 // 不存在的歌或看不懂的網址：回清單並顯示原因（把網址換回清單，不留下錯誤的歷史紀錄）
@@ -58,9 +59,10 @@ async function route() {
   }
 }
 
-// 能力或 repo 有變：等待中的畫面重跑路由，清單就地更新
+// 能力或 repo 有變：只有「等 repo 的清單」在 repo 到了時才重跑路由；
+// 其他畫面（閱讀器、匯入）不重掛，它們每次用到才讀 ctx.caps（已就地更新）
 function changed() {
-  if (waiting && ctx.repo) { route(); return; }
+  if (shouldReroute(waiting, ctx.repo)) { route(); return; }
   if (current && current.refresh) current.refresh();
 }
 
