@@ -11,15 +11,39 @@ function settleWrite(p) {
   return Promise.race([p, sleep(1000)]);
 }
 
+// Firestore 不收「陣列裡的陣列」與 undefined：存之前把內層陣列包成 { __a: [...] }、略過 undefined，讀出時還原
+export function toFirestore(v) {
+  if (Array.isArray(v)) return v.map((x) => (Array.isArray(x) ? { __a: toFirestore(x) } : toFirestore(x)));
+  if (v && typeof v === 'object') {
+    const o = {};
+    for (const [k, x] of Object.entries(v)) if (x !== undefined) o[k] = toFirestore(x);
+    return o;
+  }
+  return v;
+}
+export function fromFirestore(v) {
+  if (Array.isArray(v)) return v.map(fromFirestore);
+  if (v && typeof v === 'object') {
+    const keys = Object.keys(v);
+    if (keys.length === 1 && keys[0] === '__a' && Array.isArray(v.__a)) return fromFirestore(v.__a);
+    const o = {};
+    for (const [k, x] of Object.entries(v)) o[k] = fromFirestore(x);
+    return o;
+  }
+  return v;
+}
+
 export function firestoreBackend(fs, db, uid) {
   const col = (c) => fs.collection(db, 'users', uid, c);
-  const dataOf = (snap) => snap.data();
+  const dataOf = (snap) => fromFirestore(snap.data());
   return {
     async get(c, id) {
       const snap = await fs.getDoc(fs.doc(col(c), id));
       return snap.exists() ? dataOf(snap) : null;
     },
-    put(c, id, obj) { return settleWrite(fs.setDoc(fs.doc(col(c), id), structuredClone(obj))); },
+    put(c, id, obj) {
+      try { return settleWrite(fs.setDoc(fs.doc(col(c), id), toFirestore(obj))); } catch (e) { return Promise.reject(e); }
+    },
     del(c, id) { return settleWrite(fs.deleteDoc(fs.doc(col(c), id))); },
     async where(c, field, value) {
       const snap = await fs.getDocs(fs.query(col(c), fs.where(field, '==', value)));

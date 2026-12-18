@@ -32,3 +32,16 @@ test('歌曲設定：存取，刪歌時一起刪', async () => {
   await repo.deleteSong('s1');
   assert.equal(await repo.getSongPref('s1'), null);
 });
+
+import { toFirestore, fromFirestore } from '../src/store/cloud.js';
+const hasNested = (v) => Array.isArray(v) ? v.some((x) => Array.isArray(x) || hasNested(x)) : v && typeof v === 'object' ? Object.values(v).some(hasNested) : false;
+const hasUndef = (v) => v === undefined || (v && typeof v === 'object' && Object.values(v).some(hasUndef));
+
+test('toFirestore／fromFirestore：巢狀陣列與 undefined 可存，讀回與原本相同', () => {
+  const chart = { id: 'c', source: { boxes: [[1, 2, 3, 4, 0], [5, 6, 7, 8, 1]] }, deep: [[[1], [2, [3]]]], empty: [[]], x: undefined, list: [{ a: [1, 2] }] };
+  const enc = toFirestore(chart);
+  assert.equal(hasNested(enc), false);
+  assert.equal(hasUndef(enc), false);
+  const { x, ...rest } = chart;
+  assert.deepEqual(fromFirestore(enc), rest);
+});
