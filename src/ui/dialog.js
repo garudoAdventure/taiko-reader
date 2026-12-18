@@ -1,6 +1,11 @@
 // 自製對話框：焦點鎖在框內，Esc／點背景回傳 null
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const open = new Set();
+
+// 換畫面時呼叫：關掉所有開著的對話框（以 null 結案），免得孤兒背景擋住下一個畫面的按鍵
+export function closeAllDialogs() { for (const close of [...open]) close(null); }
+
 export function openDialog({ title, body, actions = [] }) {
   return new Promise((resolve) => {
     const prev = document.activeElement;
@@ -24,11 +29,13 @@ export function openDialog({ title, body, actions = [] }) {
     const close = (value) => {
       if (done) return;
       done = true;
+      open.delete(close);
       document.removeEventListener('keydown', onKey, true);
       backdrop.remove();
       if (prev && prev.focus) prev.focus();
       resolve(value);
     };
+    open.add(close);
     for (const a of actions) {
       const b = document.createElement('button');
       b.type = 'button';

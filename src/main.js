@@ -1,6 +1,7 @@
 import { createRepo, memoryBackend, claudeBackend } from './store/repo.js';
 import { mountReader } from './ui/reader.js';
 import { mountImporter } from './ui/importer.js';
+import { closeAllDialogs } from './ui/dialog.js';
 import { mountSongList, parseRoute, withTimeout } from './ui/songList.js';
 
 const app = document.getElementById('app');
@@ -15,6 +16,7 @@ let seq = 0;
 
 // 先銷毀舊畫面再掛新的（兩者共用同一個根節點）
 function show(mount) {
+  closeAllDialogs();
   if (current) current.destroy();
   current = null;
   current = mount();
@@ -34,6 +36,7 @@ function fallBackToList(message) {
 
 async function route() {
   const mine = ++seq;
+  closeAllDialogs();
   const r = parseRoute(location.hash);
   if (r.name === 'list') { showList(''); return; }
   if (r.name === 'unknown') { fallBackToList('找不到這個頁面，已回到歌曲清單'); return; }
