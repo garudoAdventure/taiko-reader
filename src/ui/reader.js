@@ -57,7 +57,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   mid.append(title, bMode, zoomGrp, bPlay, bHands, bUndo, bRedo);
   bar.append(back, mid, bMore);
 
-  // 「⋯」選單：匯出、編輯譜面
+  // 「⋯」選單：匯出、全螢幕、編輯譜面
   let menu = null;
   function closeMenu() {
     if (!menu) return;
@@ -83,6 +83,10 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       });
       menu.append(bExport);
     }
+    // 全螢幕：先試瀏覽器全螢幕（claude.ai 的框架可能不允許），不論成敗都進入專注模式
+    const bFull = button('全螢幕', 'menu-item', { role: 'menuitem' });
+    bFull.addEventListener('click', () => { closeMenu(); setFocus(true); });
+    menu.append(bFull);
     const bEditChart = button('編輯譜面', 'menu-item', { role: 'menuitem' });
     bEditChart.addEventListener('click', () => { closeMenu(); location.hash = `#edit-${songId}`; });
     menu.append(bEditChart);
@@ -94,6 +98,31 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     document.addEventListener('pointerdown', onMenuOutside, true);
     document.addEventListener('keydown', onMenuKey, true);
   });
+
+  // 專注模式：隱藏工具列與下方面板，只留長條與浮動的播放／離開按鈕
+  const focusBar = el('div', 'focus-bar');
+  const fPlay = button('▶', 'play', { 'aria-label': '播放／暫停' });
+  const fExit = button('✕', '', { 'aria-label': '離開全螢幕' });
+  focusBar.append(fPlay, fExit);
+  fPlay.addEventListener('click', () => bPlay.click());
+  fExit.addEventListener('click', () => setFocus(false));
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  function setFocus(on) {
+    wrap.classList.toggle('focus', on);
+    const de = document.documentElement;
+    if (on && !fsEl()) {
+      const req = de.requestFullscreen || de.webkitRequestFullscreen;
+      if (req) Promise.resolve().then(() => req.call(de)).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
+    } else if (!on && fsEl()) {
+      const ex = document.exitFullscreen || document.webkitExitFullscreen;
+      if (ex) Promise.resolve(ex.call(document)).catch(() => {});
+    }
+    if (strip) strip.render();
+  }
+  function onFsChange() { if (!fsEl() && wrap.classList.contains('focus') && fsWasOn) setFocus(false); fsWasOn = !!fsEl(); }
+  let fsWasOn = false;
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
 
   const noticeHost = el('div', 'notice-host');
   const stripHost = el('div', 'strip-host');
@@ -110,7 +139,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   tabRow.append(bFold);
   const body = el('div', 'panel-body', null, { role: 'tabpanel' });
   panel.append(tabRow, body);
-  wrap.append(bar, stripHost, noticeHost, panel);
+  wrap.append(bar, stripHost, noticeHost, panel, focusBar);
   root.replaceChildren(wrap);
 
   // 練習段分頁的畫面狀態（篩選、展開、剛記錄／可撤銷）
@@ -217,6 +246,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     shownPlaying = on;
     bPlay.textContent = on ? '⏸ 暫停' : '▶ 播放';
     bPlay.setAttribute('aria-pressed', String(on));
+    fPlay.textContent = on ? '⏸' : '▶';
   }
   function startPlay() {
     let from = lastNumberTap != null ? tl.measureTick0[Math.min(lastNumberTap, tl.measureTick0.length - 1)] : strip.judgeTick();
@@ -357,7 +387,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
 
   const api = {
     strip: null, view,
-    destroy() { alive = false; pracTimers.forEach(clearTimeout); playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); if (strip) strip.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
+    destroy() { alive = false; document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange); if (fsEl()) { const ex = document.exitFullscreen || document.webkitExitFullscreen; if (ex) Promise.resolve(ex.call(document)).catch(() => {}); } pracTimers.forEach(clearTimeout); playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); if (strip) strip.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
   };
   return api;
 }

@@ -194,3 +194,10 @@ html, body { height: 100%; overflow-x: hidden; }
 .song-meta { font-size: 13px; color: var(--mute); }
 .btn.danger { color: #b3261e; border-color: #b3261e; }
 .songlist .song-title { font-size: 17px; }
+
+/* 專注模式（全螢幕）：只留長條，置中；右下角浮動播放與離開 */
+.focus-bar { display: none; }
+.reader.focus { justify-content: center; background: var(--bg); }
+.reader.focus > .toolbar, .reader.focus > .panel { display: none; }
+.reader.focus > .focus-bar { display: flex; gap: 8px; position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); z-index: 20; }
+.focus-bar .btn { min-width: 48px; min-height: 48px; font-size: 18px; }
