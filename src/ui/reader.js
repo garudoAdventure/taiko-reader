@@ -32,7 +32,7 @@ const button = (label, cls, attrs) => el('button', `btn ${cls || ''}`.trim(), la
 
 export function mountReader(root, { repo, songId, caps = {} }) {
   const pref = loadPref();
-  const view = { mode: 'game', ppb: pref.ppb, handMode: false, judge: true };
+  const view = { mode: 'game', ppb: pref.ppb, handMode: true, judge: true }; // 手順列永遠顯示，點音符即可標 L／R
   let chart = null, tl = null, marks = [], logs = [], strip = null, alive = true, annotator = null, unwatch = null;
   const undo = createUndo(50);
   const serial = createSerialUndo(undo, { onError: (e) => annotator && annotator.showError(e), onSettle: () => syncUndo() });
@@ -49,13 +49,12 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const bIn = button('＋', 'seg-btn', { 'aria-label': '放大' });
   zoomGrp.append(bOut, zoomLbl, bIn);
   const bPlay = button('▶ 播放', 'play', { disabled: '', 'aria-pressed': 'false' });
-  const bHands = button('手順', '', { disabled: '', 'aria-pressed': 'false' });
   const bUndo = button('↶', '', { disabled: '', 'aria-label': '復原', title: '復原（Ctrl＋Z）' });
   const bRedo = button('↷', '', { disabled: '', 'aria-label': '重做', title: '重做（Ctrl＋Shift＋Z）' });
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   // 中間的控制項放進可橫向捲動的群組：標題先縮短（省略號），再不夠就捲動；← 與 ⋯ 固定在兩端、不會被裁掉
   const mid = el('div', 'tb-mid');
-  mid.append(title, bMode, zoomGrp, bPlay, bHands, bUndo, bRedo);
+  mid.append(title, bMode, zoomGrp, bPlay, bUndo, bRedo);
   bar.append(back, mid, bMore);
 
   // 「⋯」選單：匯出、全螢幕、編輯譜面
@@ -213,8 +212,6 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     zoomLbl.textContent = `${view.ppb}`;
     bOut.disabled = view.ppb <= PPB_MIN;
     bIn.disabled = view.ppb >= PPB_MAX;
-    bHands.classList.toggle('on', view.handMode);
-    bHands.setAttribute('aria-pressed', String(view.handMode));
     syncUndo();
   }
   function syncUndo() {
@@ -223,7 +220,6 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   }
   bUndo.addEventListener('click', () => serial.undo());
   bRedo.addEventListener('click', () => serial.redo());
-  bHands.addEventListener('click', () => { if (!strip) return; view.handMode = !view.handMode; strip.render(); syncToolbar(); });
 
   // scrollLeft 會被瀏覽器對齊到裝置像素，判定線可能落在小節起點下方一點點，加 epsilon 修正
   const JUDGE_EPS = 0.5;
@@ -379,7 +375,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       }, (e) => annotator.showError(e)) : null;
       // 後備偵測：輸入事件白名單以外的捲動（空白鍵、PageDown、觸控板、捲軸拖曳、輔助科技）
       strip.on('scroll', ({ x }) => { if (playback.isPlaying() && Math.abs(x - lastSetX) > 1) stopPlay(); });
-      bPlay.disabled = false; bHands.disabled = false;
+      bPlay.disabled = false;
       strip.render();
       syncToolbar();
       syncPanel();
