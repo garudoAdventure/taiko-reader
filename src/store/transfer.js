@@ -56,3 +56,39 @@ export function asCopy(data) {
   }
   return out;
 }
+
+export function exportFilename(chart) {
+  const name = String(chart.title || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
+  return `${name || '譜面'}.taiko.json`;
+}
+
+// downloads 為 null（沒有此能力）時回傳 false
+export async function exportSong(repo, downloads, songId) {
+  if (!downloads) return false;
+  const [chart, marks, logs] = await Promise.all([repo.getChart(songId), repo.listMarks(songId), repo.listLogs(songId)]);
+  if (!chart) throw new Error('找不到這首歌');
+  await downloads.save({ filename: exportFilename(chart), data: JSON.stringify(buildExport(chart, marks, logs), null, 1) });
+  return true;
+}
+
+// choice：undefined＝還沒問；'overwrite'／'copy'；其他（null、'cancel'）＝取消
+export function resolveImport(data, exists, choice) {
+  if (!exists) return { action: 'write', data };
+  if (choice === undefined) return { action: 'ask' };
+  if (choice === 'overwrite') return { action: 'write', data };
+  if (choice === 'copy') return { action: 'write', data: asCopy(data) };
+  return { action: 'cancel' };
+}
+
+// 一份文件一次寫入；覆蓋時，最後才刪掉舊的、備份裡沒有的筆記與紀錄
+export async function importBundle(repo, data) {
+  const id = data.chart.id;
+  const [oldMarks, oldLogs] = await Promise.all([repo.listMarks(id), repo.listLogs(id)]);
+  await repo.saveChart(data.chart);
+  for (const m of data.marks) await repo.putMark(m);
+  for (const l of data.logs) await repo.addLog(l);
+  const keepM = new Set(data.marks.map((m) => m.id)), keepL = new Set(data.logs.map((l) => l.id));
+  for (const m of oldMarks) if (!keepM.has(m.id)) await repo.delMark(m.id);
+  for (const l of oldLogs) if (!keepL.has(l.id)) await repo.delLog(l.id);
+  return id;
+}

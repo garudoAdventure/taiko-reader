@@ -7,6 +7,8 @@ import { makeLog, isRetractable, RETRACT_MS } from '../model/annotations.js';
 import { createUndo } from '../model/undo.js';
 import { createAnnotator } from './annotate.js';
 import { createSerialUndo, patchMarks } from './annotateState.js';
+import { exportErrorMessage } from './songList.js';
+import { exportSong } from '../store/transfer.js';
 
 const PPB_MIN = 12, PPB_MAX = 120, PPB_DEFAULT = 40;
 const PREF_KEY = 'taiko.reader.panel';
@@ -53,7 +55,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   bar.append(back, title, bMode, zoomGrp, bPlay, bHands, bUndo, bRedo, bMore);
 
-  // 「⋯」選單：匯出（之後的任務啟用）、編輯譜面
+  // 「⋯」選單：匯出、編輯譜面
   let menu = null;
   function closeMenu() {
     if (!menu) return;
@@ -67,7 +69,18 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   bMore.addEventListener('click', () => {
     if (menu) { closeMenu(); return; }
     menu = el('div', 'menu', null, { role: 'menu' });
-    menu.append(button('匯出', 'menu-item', { role: 'menuitem', disabled: '' }));
+    // downloads 能力可能晚到：每次開選單才看；沒有就不顯示匯出
+    if (caps.downloads) {
+      const bExport = button('匯出', 'menu-item', { role: 'menuitem' });
+      bExport.addEventListener('click', async () => {
+        closeMenu();
+        try { await exportSong(repo, caps.downloads, songId); } catch (e) {
+          const text = exportErrorMessage(e);
+          if (text && alive && annotator) annotator.showText(text);
+        }
+      });
+      menu.append(bExport);
+    }
     const bEditChart = button('編輯譜面', 'menu-item', { role: 'menuitem' });
     bEditChart.addEventListener('click', () => { closeMenu(); location.hash = `#edit-${songId}`; });
     menu.append(bEditChart);

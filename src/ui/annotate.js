@@ -189,6 +189,7 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     },
     removeMark(id) { const k = find(id); return k ? safe(commit(k, null)) : Promise.resolve(); },
     showError: reportError,
+    showText: (text) => showMsg(text, { error: true }),
     destroy() { cancelSelect(); clearTimeout(msgTimer); endDragWatch(); msgBar.remove(); },
   };
   return api;

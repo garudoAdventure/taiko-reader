@@ -1,31 +1,105 @@
-import { createRepo, memoryBackend } from './store/repo.js';
+import { createRepo, memoryBackend, claudeBackend } from './store/repo.js';
 import { mountReader } from './ui/reader.js';
 import { mountImporter } from './ui/importer.js';
+import { mountSongList, parseRoute, withTimeout } from './ui/songList.js';
 
 const app = document.getElementById('app');
-app.textContent = '太鼓譜面閱讀器';
+const DEV = typeof window.claude === 'undefined';
 
-// 開發模式（沒有 Claude artifact 環境）：記憶體後端＋種子譜面。
-// 暫時的 hash 路由（Task 16 會取代）：'' → 種子譜面；#import → 匯入；#edit-<id> → 編輯該歌譜面；#song-<id> → 該歌的閱讀器
-if (typeof window.claude === 'undefined') {
-  const caps = { db: null, assets: null, sample: null, downloads: null, uid: null };
-  let current = null;
-  fetch('tests/fixtures/dev-seed.json').then((r) => r.json()).then(async (seed) => {
-    const repo = createRepo(memoryBackend());
-    await repo.saveChart(seed);
-    const route = () => {
-      if (current) current.destroy();
-      const h = location.hash.slice(1);
-      if (h === 'import') { current = mountImporter(app, { repo, caps }); return; }
-      if (h.startsWith('edit-')) { current = mountImporter(app, { repo, caps, editSongId: h.slice(5) }); return; }
-      const id = h.startsWith('song-') ? h.slice(5) : seed.id;
-      const reader = mountReader(app, { repo, songId: id, caps });
-      current = reader;
-      window.__reader = reader;
-      Object.defineProperty(window, '__strip', { get: () => reader.strip, configurable: true });
-      window.__view = reader.view;
-    };
-    window.addEventListener('hashchange', route);
-    route();
-  }).catch((e) => { app.textContent = `無法載入開發用譜面：${e.message}`; });
+// 共用狀態：能力還沒到之前 repo 是 null，畫面先以清單框架出現
+const ctx = { repo: null, state: 'loading', caps: { db: null, user: null, assets: null, sample: null, downloads: null, uid: null } };
+
+let current = null;   // 目前畫面（都有 destroy）
+let waiting = false;  // 目前顯示的是「等能力」的清單，repo 就緒後要重跑路由
+let seq = 0;
+
+// 先銷毀舊畫面再掛新的（兩者共用同一個根節點）
+function show(mount) {
+  if (current) current.destroy();
+  current = null;
+  current = mount();
+  return current;
 }
+
+function showList(message, isWaiting = false) {
+  waiting = isWaiting;
+  show(() => mountSongList(app, ctx, { message }));
+}
+
+// 不存在的歌或看不懂的網址：回清單並顯示原因（把網址換回清單，不留下錯誤的歷史紀錄）
+function fallBackToList(message) {
+  history.replaceState(null, '', location.pathname + location.search);
+  showList(message);
+}
+
+async function route() {
+  const mine = ++seq;
+  const r = parseRoute(location.hash);
+  if (r.name === 'list') { showList(''); return; }
+  if (r.name === 'unknown') { fallBackToList('找不到這個頁面，已回到歌曲清單'); return; }
+  if (!ctx.repo) { showList('', true); return; }
+  if (r.name === 'import') { show(() => mountImporter(app, { repo: ctx.repo, caps: ctx.caps })); return; }
+  let chart;
+  try { chart = await withTimeout(ctx.repo.getChart(r.id), 10000); } catch (e) {
+    if (mine === seq) fallBackToList(e && e.timeout ? '讀取逾時，請重新整理' : `無法讀取譜面：${e && e.message ? e.message : e}`);
+    return;
+  }
+  if (mine !== seq) return;
+  if (!chart) { fallBackToList('找不到這首歌，可能已被刪除'); return; }
+  if (r.name === 'edit') { show(() => mountImporter(app, { repo: ctx.repo, caps: ctx.caps, editSongId: r.id })); return; }
+  const reader = show(() => mountReader(app, { repo: ctx.repo, songId: r.id, caps: ctx.caps }));
+  if (DEV) {
+    window.__reader = reader;
+    Object.defineProperty(window, '__strip', { get: () => reader.strip, configurable: true });
+    window.__view = reader.view;
+  }
+}
+
+// 能力或 repo 有變：等待中的畫面重跑路由，清單就地更新
+function changed() {
+  if (waiting && ctx.repo) { route(); return; }
+  if (current && current.refresh) current.refresh();
+}
+
+async function boot() {
+  if (DEV) {
+    // 開發模式（沒有 Claude artifact 環境）：記憶體後端＋種子譜面；downloads 沒有，匯出鈕隱藏
+    const repo = createRepo(memoryBackend());
+    try { await repo.saveChart(await (await fetch('tests/fixtures/dev-seed.json')).json()); } catch (e) {
+      app.textContent = `無法載入開發用譜面：${e.message}`; return;
+    }
+    ctx.repo = repo; ctx.state = 'ready';
+    window.__app = { ctx, changed };
+    changed();
+    return;
+  }
+  // 每個能力都可能是 null 或等很久：各自等到了再更新畫面
+  const optional = (name) => Promise.resolve().then(() => window.claude.use(name)).catch(() => null);
+  for (const name of ['assets', 'sample', 'downloads']) {
+    optional(name).then((cap) => { ctx.caps[name] = cap || null; changed(); });
+  }
+  // 取得 db／user／uid 共用 10 秒；逾時後才解開的結果不得再掛任何東西
+  let timedOut = false;
+  const connect = async () => {
+    const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+    const uid = user ? await user.id() : null;
+    return { db, user, uid };
+  };
+  let got;
+  try { got = await withTimeout(connect(), 10000); } catch (e) {
+    if (e && e.timeout) { timedOut = true; ctx.state = 'timeout'; } else { ctx.state = 'failed'; ctx.detail = e && e.message ? e.message : String(e); }
+    changed();
+    return;
+  }
+  if (timedOut) return;
+  ctx.caps.db = got.db; ctx.caps.user = got.user; ctx.caps.uid = got.uid || null;
+  if (!got.db || !got.user || !got.uid) { ctx.state = 'nodb'; changed(); return; }
+  ctx.repo = createRepo(claudeBackend(got.db, got.uid));
+  ctx.state = 'ready';
+  changed();
+}
+
+window.addEventListener('hashchange', route);
+app.textContent = '';
+route();
+boot().catch((e) => { ctx.state = 'failed'; ctx.detail = e && e.message ? e.message : String(e); changed(); });

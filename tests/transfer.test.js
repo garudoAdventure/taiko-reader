@@ -53,3 +53,48 @@ test('asCopy 換新 id 並重新指向', () => {
   assert.equal(cp.logs[0].songId, cp.chart.id);
   assert.equal(parseImport(JSON.stringify(cp)).ok, true);
 });
+
+import { createRepo, memoryBackend } from '../src/store/repo.js';
+import { exportFilename, exportSong, resolveImport, importBundle } from '../src/store/transfer.js';
+
+test('exportFilename 去掉檔名不能用的字元', () => {
+  assert.equal(exportFilename({ title: 'A/B:C?' }), 'A_B_C_.taiko.json');
+  assert.equal(exportFilename({ title: '  ' }), '譜面.taiko.json');
+});
+test('exportSong 以 downloads.save 存出完整資料；downloads 為 null 回 false', async () => {
+  const { c, marks, logs } = fixture();
+  const repo = createRepo(memoryBackend());
+  const saved = await repo.saveChart(c);
+  for (const m of marks) await repo.putMark(m);
+  for (const l of logs) await repo.addLog(l);
+  assert.equal(await exportSong(repo, null, c.id), false);
+  let call = null;
+  assert.equal(await exportSong(repo, { save: async (a) => { call = a; } }, c.id), true);
+  assert.equal(call.filename, '曲.taiko.json');
+  const back = parseImport(call.data);
+  assert.equal(back.ok, true);
+  assert.equal(back.data.chart.updatedAt, saved.updatedAt);
+  assert.equal(back.data.marks.length, 3);
+  assert.equal(back.data.logs.length, 1);
+});
+test('resolveImport：無衝突直接寫、衝突要問、覆蓋／另存／取消', () => {
+  const { c, marks, logs } = fixture(); const data = buildExport(c, marks, logs);
+  assert.deepEqual(resolveImport(data, false), { action: 'write', data });
+  assert.deepEqual(resolveImport(data, true), { action: 'ask' });
+  assert.deepEqual(resolveImport(data, true, 'overwrite'), { action: 'write', data });
+  const cp = resolveImport(data, true, 'copy');
+  assert.equal(cp.action, 'write'); assert.notEqual(cp.data.chart.id, c.id);
+  assert.deepEqual(resolveImport(data, true, null), { action: 'cancel' });
+  assert.deepEqual(resolveImport(data, true, 'cancel'), { action: 'cancel' });
+});
+test('importBundle 寫入譜面、筆記、紀錄；覆蓋時清掉舊的多餘筆記與紀錄', async () => {
+  const { c, marks, logs } = fixture();
+  const repo = createRepo(memoryBackend());
+  await repo.saveChart(c);
+  await repo.putMark({ id: 'stale', songId: c.id, kind: 'mnote', m: 0, text: 'old', updatedAt: 'x' });
+  await repo.addLog({ id: 'stale-log', songId: c.id, rangeId: 'r1', at: 'x', ok: false, memo: '' });
+  await importBundle(repo, buildExport(c, marks, logs));
+  assert.deepEqual((await repo.listMarks(c.id)).map((m) => m.id).sort(), marks.map((m) => m.id).sort());
+  assert.deepEqual((await repo.listLogs(c.id)).map((l) => l.id), ['l1']);
+  assert.equal((await repo.listSongs()).length, 1);
+});
