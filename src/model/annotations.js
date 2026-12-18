@@ -1,4 +1,5 @@
-import { newId, localStamp, getNote } from './chart.js';
+import { newId, localStamp, getNote, TPB } from './chart.js';
+import { measureAtTick } from './timing.js';
 
 export const RANGE_COLORS = ['#9b7bff', '#ff8a00', '#2fbf71', '#3fa7ff', '#ff5fa2'];
 export const STATUSES = ['todo', 'doing', 'done'];
@@ -7,12 +8,67 @@ export function makeMeasureNote(songId, m, text) {
   return { id: newId(), songId, kind: 'mnote', m, text, updatedAt: localStamp() };
 }
 
-export function makeRange(songId, a, b, { color, text = '', practice = false } = {}) {
-  return {
+// 範圍：m0／m1 是涵蓋到的小節；t0／t1（選填）是起點與終點在小節內的 tick，終點不含。
+// 沒有 t0／t1 的舊資料＝整小節（t0＝0、t1＝m1 小節長度）。
+export function makeRange(songId, a, b, { color, text = '', practice = false, t0, t1 } = {}) {
+  const r = {
     id: newId(), songId, kind: 'range',
     m0: Math.min(a, b), m1: Math.max(a, b),
     color, text, practice, status: 'todo', updatedAt: localStamp(),
   };
+  if (Number.isInteger(t0) && Number.isInteger(t1)) { r.t0 = t0; r.t1 = t1; }
+  return r;
+}
+
+export const RANGE_STEP = TPB / 4; // 16 分音符格
+
+const measureLen = (tl, m) => (m + 1 < tl.measureTick0.length ? tl.measureTick0[m + 1] : tl.totalTicks) - tl.measureTick0[m];
+
+// 範圍的絕對 tick 區間 [s, e)；起點小節不存在時回傳 null，終點超出譜面時截到結尾
+export function rangeSpan(tl, r) {
+  const n = tl.measureTick0.length;
+  if (!(r.m0 >= 0) || r.m0 >= n || r.m1 < r.m0) return null;
+  const s = Math.min(tl.measureTick0[r.m0] + (Number.isInteger(r.t0) ? r.t0 : 0), tl.totalTicks);
+  const e = r.m1 >= n ? tl.totalTicks
+    : Math.min(tl.totalTicks, tl.measureTick0[r.m1] + (Number.isInteger(r.t1) ? r.t1 : measureLen(tl, r.m1)));
+  return e > s ? { s, e } : { s, e: Math.min(tl.totalTicks, s + RANGE_STEP) };
+}
+
+// 絕對 tick 吸附到所在小節的 16 分音符格
+export function snapRangeTick(tl, tick) {
+  const k = Math.min(Math.max(tick, 0), tl.totalTicks);
+  if (k >= tl.totalTicks) return tl.totalTicks;
+  const m = measureAtTick(tl, k), t0 = tl.measureTick0[m];
+  return Math.min(t0 + Math.round((k - t0) / RANGE_STEP) * RANGE_STEP, t0 + measureLen(tl, m));
+}
+
+// 兩個絕對 tick（任意順序、未吸附）→ 正規化的 {m0,t0,m1,t1}，至少一格長
+export function rangeFromTicks(tl, a, b) {
+  const total = tl.totalTicks;
+  let s = snapRangeTick(tl, Math.min(a, b)), e = snapRangeTick(tl, Math.max(a, b));
+  if (e <= s) { e = Math.min(total, s + RANGE_STEP); if (e <= s) s = Math.max(0, e - RANGE_STEP); }
+  const m0 = measureAtTick(tl, s), m1 = measureAtTick(tl, e - 1);
+  return { m0, t0: s - tl.measureTick0[m0], m1, t1: e - tl.measureTick0[m1] };
+}
+
+const FRAC = { 0: '', 0.25: '¼', 0.5: '½', 0.75: '¾' };
+function beatText(x) {
+  const i = Math.floor(x + 1e-9), f = Math.round((x - i) * 4) / 4;
+  return f in FRAC ? `${i}${FRAC[f]}` : String(Math.round(x * 100) / 100);
+}
+
+// 顯示用：整小節沿用「第 a–b 小節」。起訖都對齊拍子時寫含頭含尾的拍（第 2–3 拍）；
+// 否則兩端都寫 16 分音符的位置（起點那一格、最後一格），如「第 2¼–3¾ 拍」
+export function rangeLabel(r, chart) {
+  const ms = (chart && chart.measures) || [];
+  const whole = `第 ${r.m0 + 1}${r.m1 !== r.m0 ? `–${r.m1 + 1}` : ''} 小節`;
+  if (!Number.isInteger(r.t0) || !Number.isInteger(r.t1) || !ms[r.m0] || !ms[r.m1]) return whole;
+  const len1 = ms[r.m1].beats * TPB;
+  if (r.t0 === 0 && r.t1 >= len1) return whole;
+  const aligned = r.t0 % TPB === 0 && r.t1 % TPB === 0;
+  const b0 = beatText(1 + r.t0 / TPB), b1 = beatText(aligned ? r.t1 / TPB : 1 + (r.t1 - RANGE_STEP) / TPB);
+  if (r.m0 === r.m1) return b0 === b1 ? `第 ${r.m0 + 1} 小節第 ${b0} 拍` : `第 ${r.m0 + 1} 小節第 ${b0}–${b1} 拍`;
+  return `第 ${r.m0 + 1} 小節第 ${b0} 拍–第 ${r.m1 + 1} 小節第 ${b1} 拍`;
 }
 
 const NEXT_HAND = { L: 'R', R: null };
@@ -45,7 +101,7 @@ export function clampRanges(ranges, measureCount) {
 export function filterPractice(ranges, status) {
   return ranges
     .filter((r) => r.practice && (status === 'all' || r.status === status))
-    .sort((a, b) => a.m0 - b.m0);
+    .sort((a, b) => a.m0 - b.m0 || (a.t0 || 0) - (b.t0 || 0));
 }
 
 export function makeLog(songId, rangeId, ok, memo = '') {

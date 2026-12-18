@@ -1,6 +1,7 @@
 import { TPB } from '../model/chart.js';
 import { absTick, tickAtX, xAt } from '../model/timing.js';
 import { STRIP, stripHeight, hitTest, visibleMeasures } from './geometry.js';
+import { rangeSpan, rangeFromTicks, rangeLabel } from '../model/annotations.js';
 
 const DEFAULT_COLORS = {
   bg: '#cfcfcf', lane: '#5d5d5d', lane2: '#4a4a4a', don: '#e8432f', ka: '#3fb6d6',
@@ -73,9 +74,12 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
 
   // 範圍標記色塊（半透明）
   const ranges = marks.filter((k) => k.kind === 'range' && k.m1 >= a && k.m0 <= b && k.m0 <= k.m1 && k.m0 < n);
+  const RX = (tick) => originX + xAt(tl, tick, mode, ppb);
+  const spans = new Map();
+  for (const k of ranges) { const sp = rangeSpan(tl, k); if (sp) spans.set(k, { xs: RX(sp.s), xe: RX(sp.e) }); }
   for (const k of ranges) {
-    const rs = Math.max(k.m0, 0), re = Math.min(k.m1, n - 1);
-    const xs = X(rs, 0), xe = mEnd(re);
+    if (!spans.has(k)) continue;
+    const { xs, xe } = spans.get(k);
     ctx.fillStyle = withAlpha(k.color, 0.22); ctx.fillRect(xs, STRIP.numberRow[1], xe - xs, height - STRIP.numberRow[1]);
     ctx.fillStyle = k.color; ctx.fillRect(xs, height - 4, xe - xs, 4);
   }
@@ -144,17 +148,18 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
   // 範圍說明、練習段外框與狀態標籤
   ctx.textAlign = 'left';
   for (const k of ranges) {
-    const rs = Math.max(k.m0, 0), re = Math.min(k.m1, n - 1);
-    const xs = X(rs, 0), xe = mEnd(re), ty = height - 12;
+    if (!spans.has(k)) continue;
+    const { xs, xe } = spans.get(k), ty = height - 12;
     ctx.font = `600 11px ${FONT}`; ctx.fillStyle = c.ink;
-    let tx = xs + 4;
+    const tx = xs + 8;
     if (k.practice) {
-      ctx.strokeStyle = c.prac; ctx.lineWidth = 3; ctx.strokeRect(xs + 1.5, STRIP.numberRow[1] + 1.5, xe - xs - 3, height - STRIP.numberRow[1] - 3);
+      // 練習段：外框只框深灰軌道，狀態標籤貼在框的左上角
+      ctx.strokeStyle = c.prac; ctx.lineWidth = 3; ctx.strokeRect(xs + 1.5, ly0 + 1.5, xe - xs - 3, lh - 3);
       const st = STATUS_LABEL[k.status] || '';
       if (st) {
-        ctx.font = `700 11px ${FONT}`; const w = ctx.measureText(st).width + 10;
-        ctx.fillStyle = c.prac; ctx.beginPath(); rrect(ctx, tx, ty - 8, w, 16, 8); ctx.fill();
-        ctx.fillStyle = '#fff'; ctx.fillText(st, tx + 5, ty); tx += w + 4;
+        ctx.font = `700 10px ${FONT}`; const w = ctx.measureText(st).width + 10;
+        ctx.fillStyle = c.prac; ctx.beginPath(); rrect(ctx, xs + 3, ly0 + 3, w, 15, 4); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillText(st, xs + 8, ly0 + 10.5);
       }
     }
     if (k.text) { ctx.font = `600 11px ${FONT}`; ctx.fillStyle = c.ink; ctx.fillText(k.text, tx, ty); }
@@ -185,10 +190,15 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
   const emit = (ev, data) => (listeners[ev] || []).forEach((cb) => cb(data));
   let colors = readColors(document.documentElement);
   let raf = 0, cssW = 0, cssH = 0;
+  let preview = null; // 拖曳／選取中的範圍 { m0, t0?, m1, t1? }
+  const EDGE_ROW = 20, EDGE_HIT = 8; // 範圍兩端把手：在最底下那一列
 
   const state = () => ({ chart: getChart(), tl: getTimeline(), marks: getMarks() || [], view: { ...getView(), colors } });
   const viewW = () => Math.max(1, Math.floor(scroller.clientWidth));
-  const curHeight = () => stripHeight(!!(getView() || {}).handMode, (getMarks() || []).some((k) => k.kind === 'range'));
+  const curHeight = () => {
+    const mk = getMarks() || [];
+    return stripHeight(!!(getView() || {}).handMode || mk.some((k) => k.kind === 'hands' && Object.keys(k.map || {}).length), mk.some((k) => k.kind === 'range'));
+  };
   const lead = () => stripLead(viewW());
   const totalWidth = ({ tl, view }) => stripContentWidth(viewW(), tl && tl.segs.length ? xAt(tl, tl.totalTicks, view.mode, view.ppb) : 0);
 
@@ -212,11 +222,49 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     const sx = scroller.scrollLeft, ld = stripLead(cssW);
     const { m0, m1 } = visibleMeasures(s.tl, sx - ld, cssW, s.view.mode, s.view.ppb);
     drawRange(ctx, { chart: s.chart, tl: s.tl, marks: s.marks, view: s.view, m0: Math.max(0, m0 - 1), m1: m1 + 1, originX: ld - sx, height: cssH });
+    drawHandles(s, ld - sx);
+    if (preview) drawPreview(s, ld - sx);
     if (s.view.judge) {
       const jx = Math.round(cssW * JUDGE_AT) + 0.5;
       ctx.strokeStyle = colors.acc; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
       ctx.beginPath(); ctx.moveTo(jx, 0); ctx.lineTo(jx, cssH); ctx.stroke(); ctx.setLineDash([]);
     }
+  }
+  // 範圍兩端的位置（螢幕座標），給把手繪製與點擊共用
+  function rangeEdges(st, originX) {
+    const out = [];
+    for (const k of st.marks) {
+      if (k.kind !== 'range') continue;
+      const sp = rangeSpan(st.tl, k);
+      if (sp) out.push({ k, sp, xs: originX + xAt(st.tl, sp.s, st.view.mode, st.view.ppb), xe: originX + xAt(st.tl, sp.e, st.view.mode, st.view.ppb) });
+    }
+    return out;
+  }
+  // 把手：範圍兩端的小直條，滑鼠拖曳可伸縮
+  function drawHandles(st, originX) {
+    const y = cssH - EDGE_ROW + 3, h = EDGE_ROW - 6;
+    for (const { k, xs, xe } of rangeEdges(st, originX)) {
+      if (xe < -10 || xs > cssW + 10) continue;
+      for (const x of [xs, xe]) {
+        ctx.fillStyle = k.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); rrect(ctx, x - 3, y, 6, h, 3); ctx.fill(); ctx.stroke();
+      }
+    }
+  }
+  // 選取中的範圍：半透明底色＋外框＋位置標籤，比已存的範圍標記醒目
+  function drawPreview(st, originX) {
+    const sp = rangeSpan(st.tl, preview);
+    if (!sp) return;
+    const { mode, ppb } = st.view;
+    const xs = originX + xAt(st.tl, sp.s, mode, ppb), xe = originX + xAt(st.tl, sp.e, mode, ppb);
+    ctx.fillStyle = withAlpha(colors.acc, 0.28); ctx.fillRect(xs, 0, xe - xs, cssH);
+    ctx.strokeStyle = colors.acc; ctx.lineWidth = 3; ctx.setLineDash([]);
+    ctx.strokeRect(xs + 1.5, 1.5, xe - xs - 3, cssH - 3);
+    const label = rangeLabel(preview, st.chart);
+    ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(label).width + 12, lx = Math.max(Math.min(xs + 3, cssW - w - 4), Math.min(4, xe - w - 3));
+    ctx.fillStyle = colors.acc; ctx.beginPath(); rrect(ctx, lx, 2, w, 16, 8); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(label, lx + 6, 10);
   }
   const schedule = () => { if (!raf) raf = requestAnimationFrame(paint); };
 
@@ -244,34 +292,62 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     if (!s.chart || !s.tl || !(s.view.ppb > 0)) return null;
     return hitTest(s.chart, s.tl, px + scroller.scrollLeft - lead(), py, s.view.mode, s.view.ppb);
   };
+  // 畫面 x → 譜面上的絕對 tick（未吸附）
+  const tickAtPx = (px) => { const st = state(); return tickAtX(st.tl, px + scroller.scrollLeft - lead(), st.view.mode, st.view.ppb); };
+  // 滑鼠是否指在某個範圍的一端把手上：回傳 { id, fixed（另一端的 tick） }
+  const edgeAt = (px, py) => {
+    const st = state();
+    if (!st.chart || !st.tl || !(st.view.ppb > 0) || py < cssH - EDGE_ROW) return null;
+    let best = null, bd = EDGE_HIT + 0.01;
+    for (const { k, sp, xs, xe } of rangeEdges(st, lead() - scroller.scrollLeft)) {
+      const ds = Math.abs(px - xs), de = Math.abs(px - xe);
+      if (ds < bd) { bd = ds; best = { id: k.id, fixed: sp.e }; }
+      if (de < bd) { bd = de; best = { id: k.id, fixed: sp.s }; }
+    }
+    return best;
+  };
   let down = null;
   const clearDown = () => { if (down) clearTimeout(down.timer); down = null; canvas.classList.remove('panning'); };
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     clearDown();
     const { px, py } = local(e), hit = hitAt(px, py);
-    down = { px, py, hit, moved: false, long: false, drag: hit && hit.kind === 'number' && e.pointerType !== 'touch' ? hit.m : null, id: e.pointerId };
-    // 滑鼠在號碼列以外按住拖曳＝捲動長條（觸控由瀏覽器原生 pan-x 處理）
-    if (e.pointerType === 'mouse' && down.drag == null) { down.pan = { x: e.clientX, sx: scroller.scrollLeft }; e.preventDefault(); }
-    down.timer = setTimeout(() => { if (down && !down.moved) { down.long = true; emit('longpress', down.hit); } }, 500);
-    if (down.drag != null || down.pan) canvas.setPointerCapture?.(e.pointerId);
+    const mouse = e.pointerType === 'mouse';
+    down = { px, py, hit, moved: false, long: false, drag: null, id: e.pointerId };
+    const edge = mouse ? edgeAt(px, py) : null;
+    if (edge) { down.resize = edge; e.preventDefault(); }
+    else if (hit && hit.kind === 'number' && e.pointerType !== 'touch') down.drag = tickAtPx(px);
+    // 滑鼠在號碼列與把手以外按住拖曳＝捲動長條（觸控由瀏覽器原生 pan-x 處理）
+    else if (mouse) { down.pan = { x: e.clientX, sx: scroller.scrollLeft }; e.preventDefault(); }
+    if (!down.resize) down.timer = setTimeout(() => { if (down && !down.moved) { down.long = true; emit('longpress', down.hit); } }, 500);
+    if (down.drag != null || down.pan || down.resize) canvas.setPointerCapture?.(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (!down && e.pointerType === 'mouse') {
+      const { px, py } = local(e), onEdge = !!edgeAt(px, py), h = onEdge ? null : hitAt(px, py);
+      canvas.classList.toggle('on-edge', onEdge);
+      canvas.classList.toggle('on-numbers', !!(h && h.kind === 'number'));
+    }
     if (!down || e.pointerId !== down.id) return;
     const { px, py } = local(e);
-    if (!down.moved && Math.hypot(px - down.px, py - down.py) > 8) { down.moved = true; clearTimeout(down.timer); if (down.pan) canvas.classList.add('panning'); }
-    if (down.moved && down.pan) { api.setScrollX(down.pan.sx - (e.clientX - down.pan.x)); return; }
-    if (down.moved && down.drag != null) {
-      const cur = hitAt(Math.max(0, px), STRIP.numberRow[0] + 1);
-      if (cur) emit('dragnumbers', { m0: Math.min(down.drag, cur.m), m1: Math.max(down.drag, cur.m) });
+    if (!down.moved && Math.hypot(px - down.px, py - down.py) > (down.resize ? 2 : 8)) { down.moved = true; clearTimeout(down.timer); if (down.pan) canvas.classList.add('panning'); }
+    if (!down.moved) return;
+    if (down.pan) { api.setScrollX(down.pan.sx - (e.clientX - down.pan.x)); return; }
+    const st = state();
+    if (down.resize) {
+      down.range = rangeFromTicks(st.tl, down.resize.fixed, tickAtPx(px));
+      emit('resizerange', { id: down.resize.id, range: down.range });
+    } else if (down.drag != null) {
+      emit('dragnumbers', rangeFromTicks(st.tl, down.drag, tickAtPx(px)));
     }
   });
   canvas.addEventListener('pointerup', (e) => {
     if (!down || e.pointerId !== down.id) return;
     const d = down; clearDown();
+    if (d.resize) { if (d.range) emit('resizeend', { id: d.resize.id, range: d.range }); return; }
     if (!d.moved && !d.long) emit('tap', d.hit);
   });
-  canvas.addEventListener('pointercancel', clearDown);
+  canvas.addEventListener('pointercancel', () => { const d = down; clearDown(); if (d && d.resize) emit('resizeend', { id: d.resize.id, range: null }); });
 
   const api = {
     render,
@@ -292,6 +368,7 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
       if (!s.tl) return 0;
       return tickAtX(s.tl, scroller.scrollLeft - lead() + viewW() * JUDGE_AT, s.view.mode, s.view.ppb);
     },
+    setPreview(r) { preview = r ? { ...r } : null; schedule(); },
     setScrollX(x) { scroller.scrollLeft = Math.max(0, x); schedule(); },
     getScrollX: () => scroller.scrollLeft,
     destroy() {

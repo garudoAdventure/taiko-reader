@@ -359,7 +359,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       strip = createStrip(stripHost, { getChart: () => chart, getTimeline: () => tl, getMarks: () => marks, getView: () => view });
       // 播放中點小節號碼不記錄（避免之後暫停再播放跳回去）；只有暫停狀態下的點擊才當作起點
       annotator = createAnnotator({
-        repo, songId, strip, undo, host: noticeHost, getView: () => view,
+        repo, songId, strip, undo, host: noticeHost, getView: () => view, getChart: () => chart, getTimeline: () => tl,
         getMarks: () => marks, setMarks: (list) => { marks = list; },
         onChange: () => { syncUndo(); syncPanel(); },
       });
@@ -370,7 +370,9 @@ export function mountReader(root, { repo, songId, caps = {} }) {
         annotator.handleTap(hit);
       });
       strip.on('longpress', (hit) => { if (!playback.isPlaying()) annotator.handleLongPress(hit); });
-      strip.on('dragnumbers', ({ m0, m1 }) => { if (!playback.isPlaying()) annotator.handleDragNumbers(m0, m1); });
+      strip.on('dragnumbers', (range) => { if (!playback.isPlaying()) annotator.handleDragNumbers(range); });
+      strip.on('resizerange', ({ id, range }) => { if (!playback.isPlaying()) annotator.handleResize(id, range); });
+      strip.on('resizeend', ({ id, range }) => { annotator.handleResizeEnd(id, playback.isPlaying() ? null : range); });
       unwatch = repo.watchMarks ? repo.watchMarks(songId, (list) => {
         const next = patchMarks(marks, list);
         if (next !== marks) { marks = next; strip.render(); syncPanel(); }

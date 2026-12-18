@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTimeline, xAt, absTick } from '../src/model/timing.js';
-import { STRIP, visibleMeasures, hitTest } from '../src/ui/geometry.js';
+import { STRIP, STRIP_COMPACT, RANGE_ROW, stripHeight, visibleMeasures, hitTest } from '../src/ui/geometry.js';
 
 const chart = () => ({
   measures: [
@@ -34,4 +34,13 @@ test('hitTest：空軌道回傳對齊格子的 lane', () => {
   // 第 1 小節從 x=80；每 tick = 20/48 px；tick 100 → grid 4（步長 12）對齊到 96
   assert.deepEqual(hitTest(c, tl, 80 + 100 * 20 / 48, laneY, 'even', 20), { kind: 'lane', m: 1, t: 96 });
   assert.equal(hitTest(c, tl, 9999, laneY, 'even', 20), null);
+});
+
+test('stripHeight：手順與範圍標籤都有時多一列，避免範圍標籤蓋住手順', () => {
+  assert.equal(stripHeight(false, false), STRIP_COMPACT);
+  assert.equal(stripHeight(true, false), STRIP.height);
+  assert.equal(stripHeight(false, true), STRIP.height);
+  assert.equal(stripHeight(true, true), STRIP.height + RANGE_ROW);
+  // 範圍標籤畫在 height − 12，必須落在手順列下方
+  assert.ok(stripHeight(true, true) - 12 - 8 >= STRIP.handRow[1]);
 });

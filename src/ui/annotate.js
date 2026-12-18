@@ -1,4 +1,4 @@
-import { makeMeasureNote, makeRange, cycleHand, RANGE_COLORS } from '../model/annotations.js';
+import { makeMeasureNote, makeRange, cycleHand, RANGE_COLORS, RANGE_STEP, rangeSpan, rangeFromTicks, rangeLabel } from '../model/annotations.js';
 import { localStamp } from '../model/chart.js';
 import { createRangeSelect, createMarkWriter } from './annotateState.js';
 import { openDialog } from './dialog.js';
@@ -14,7 +14,7 @@ function el(tag, cls, text, attrs) {
 const COLOR_NAMES = ['紫', '橘', '綠', '藍', '粉'];
 
 // getMarks/setMarks：閱讀器持有的 marks 陣列；host：放提示與錯誤訊息的容器
-export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks, setMarks, getView, host }) {
+export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks, setMarks, getView, getChart, getTimeline, host }) {
   const sel = createRangeSelect();
   let dialogOpen = false;
   let hint = null;
@@ -79,8 +79,41 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     }
   }
 
-  async function editRangeDialog(existing, m0, m1) {
+  const preview = (r) => { if (strip.setPreview) strip.setPreview(r); };
+  const sameSpan = (tl, a, b) => { const x = rangeSpan(tl, a), y = rangeSpan(tl, b); return !!x && !!y && x.s === y.s && x.e === y.e; };
+
+  // 起點／終點各一組「◀ ▶」，一次移動一個 16 分音符格（手機調整範圍長度用）
+  function spanNudger(tl, init, onMove) {
+    const sp = rangeSpan(tl, init) || { s: 0, e: RANGE_STEP };
+    let s = sp.s, e = sp.e;
+    const row = el('div', 'annot-span');
+    const label = el('div', 'annot-span-label', rangeLabel(init, getChart()), { 'aria-live': 'polite' });
+    const cur = () => rangeFromTicks(tl, s, e);
+    const move = (which, d) => {
+      if (which === 's') s = Math.min(Math.max(0, s + d), e - RANGE_STEP);
+      else e = Math.max(Math.min(tl.totalTicks, e + d), s + RANGE_STEP);
+      const r = cur();
+      label.textContent = rangeLabel(r, getChart());
+      onMove(r);
+    };
+    const grp = (name, which) => {
+      const g = el('div', 'annot-nudge', null, { role: 'group', 'aria-label': name });
+      const back = el('button', 'btn', '◀', { type: 'button', 'aria-label': `${name}往前一格` });
+      const fwd = el('button', 'btn', '▶', { type: 'button', 'aria-label': `${name}往後一格` });
+      back.addEventListener('click', () => move(which, -RANGE_STEP));
+      fwd.addEventListener('click', () => move(which, RANGE_STEP));
+      g.append(el('span', null, name), back, fwd);
+      return g;
+    };
+    row.append(grp('起點', 's'), grp('終點', 'e'));
+    return { label, row };
+  }
+
+  async function editRangeDialog(existing, init) {
+    const tl = getTimeline();
     const body = el('div', 'annot-form');
+    let span = existing || init, moved = false;
+    const nudger = spanNudger(tl, span, (r) => { span = r; moved = true; preview(r); });
     const colorRow = el('div', 'annot-colors', null, { role: 'radiogroup', 'aria-label': '顏色' });
     let color = existing ? existing.color : RANGE_COLORS[0];
     RANGE_COLORS.forEach((c, i) => {
@@ -99,25 +132,32 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     const pChk = el('input', null, null, { type: 'checkbox' });
     pChk.checked = !!(existing && existing.practice);
     pLab.append(pChk, el('span', null, '設為練習段'));
-    body.append(colorRow, text, pLab);
+    body.append(nudger.label, nudger.row, colorRow, text, pLab);
     const actions = [{ label: '取消', value: null }];
     if (existing) actions.push({ label: '刪除', value: 'del' });
     actions.push({ label: '儲存', value: 'save', primary: true });
-    const a = existing ? existing.m0 : m0, b = existing ? existing.m1 : m1;
-    const title = a === b ? `第 ${a + 1} 小節範圍標記` : `第 ${a + 1}–${b + 1} 小節範圍標記`;
-    const r = await dialog({ title, body, actions });
+    const title = existing ? '編輯範圍標記' : '新增範圍標記';
+    preview(span);
+    let r;
+    try { r = await dialog({ title, body, actions }); } finally { preview(null); }
     if (r === 'del') { if (existing) await safe(commit(existing, null)); return; }
     if (r !== 'save') return;
     const opts = { color, text: text.value.trim(), practice: pChk.checked };
-    if (!existing) await safe(commit(null, makeRange(songId, m0, m1, opts)));
-    else if (existing.color !== opts.color || existing.text !== opts.text || existing.practice !== opts.practice) {
-      await safe(commit(existing, { ...existing, ...opts, updatedAt: localStamp() }));
+    // 有微調過才寫入拍子位置；舊的整小節範圍沒動就維持原樣
+    const pos = moved || !existing ? rangeFromTicks(tl, rangeSpan(tl, span).s, rangeSpan(tl, span).e) : null;
+    if (!existing) await safe(commit(null, makeRange(songId, pos.m0, pos.m1, { ...opts, t0: pos.t0, t1: pos.t1 })));
+    else {
+      const spanChanged = !!pos && !sameSpan(tl, existing, pos);
+      if (spanChanged || existing.color !== opts.color || existing.text !== opts.text || existing.practice !== opts.practice) {
+        await safe(commit(existing, { ...existing, ...opts, ...(spanChanged ? pos : {}), updatedAt: localStamp() }));
+      }
     }
   }
 
   // ── 手機：長按起點 → 提示 → 點終點
   function endSelect() {
     sel.cancel();
+    if (strip.setPreview) strip.setPreview(null);
     hideMsg();
     document.removeEventListener('keydown', onSelectKey, true);
   }
@@ -135,9 +175,9 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     endDragWatch();
     const r = dragRange;
     dragRange = null;
-    if (r) setTimeout(() => editRangeDialog(null, r.m0, r.m1), 0);
+    if (r) setTimeout(() => editRangeDialog(null, r), 0);
   }
-  function onDragCancel() { endDragWatch(); dragRange = null; }
+  function onDragCancel() { endDragWatch(); dragRange = null; preview(null); }
 
   const api = {
     handleTap(hit) {
@@ -146,7 +186,7 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
         const r = sel.tap(hit);
         if (r) {
           endSelect();
-          editRangeDialog(null, r.m0, r.m1);
+          editRangeDialog(null, r);
         }
         return;
       }
@@ -157,12 +197,14 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     handleLongPress(hit) {
       if (dialogOpen || sel.isActive() || !hit || (hit.kind !== 'number' && hit.kind !== 'lane')) return;
       sel.begin(hit.m);
+      if (strip.setPreview) strip.setPreview({ m0: hit.m, m1: hit.m });
       showMsg('請點結束小節', { cancel: cancelSelect });
       document.addEventListener('keydown', onSelectKey, true);
     },
-    handleDragNumbers(m0, m1) {
+    handleDragNumbers(range) {
       if (dialogOpen || sel.isActive()) return;
-      dragRange = { m0, m1 };
+      dragRange = range;
+      preview(range);
       if (!dragWait) {
         dragWait = true;
         window.addEventListener('pointerup', onDragUp, true);
@@ -180,7 +222,15 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     editMeasureNote,
     editRange(id) {
       const r = find(id);
-      if (r && r.kind === 'range') return editRangeDialog(r, r.m0, r.m1);
+      if (r && r.kind === 'range') return editRangeDialog(r);
+    },
+    // 電腦：拖範圍兩端把手伸縮，拖曳中只預覽，放開才寫入（一筆復原）
+    handleResize(id, range) { if (!dialogOpen && find(id)) preview(range); },
+    handleResizeEnd(id, range) {
+      preview(null);
+      const k = find(id);
+      if (dialogOpen || !range || !k || k.kind !== 'range' || sameSpan(getTimeline(), k, range)) return Promise.resolve();
+      return safe(commit(k, { ...k, ...range, updatedAt: localStamp() }));
     },
     setStatus(id, status) {
       const r = find(id);

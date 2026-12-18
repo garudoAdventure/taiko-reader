@@ -20,6 +20,10 @@ function markProblem(mk, measures) {
     if (typeof mk.text !== 'string') return '備份檔的小節筆記缺少文字';
   } else if (mk.kind === 'range') {
     if (!isIdx(mk.m0) || !isIdx(mk.m1) || mk.m0 > mk.m1) return '備份檔的範圍標記小節不正確';
+    // 拍子位置可省略（整小節）；有的話兩個都要有，且同一小節時起點要在終點前
+    if (mk.t0 !== undefined || mk.t1 !== undefined) {
+      if (!isIdx(mk.t0) || !Number.isInteger(mk.t1) || mk.t1 < 1 || (mk.m0 === mk.m1 && mk.t0 >= mk.t1)) return '備份檔的範圍標記位置不正確';
+    }
     if (!RANGE_COLORS.includes(mk.color)) return '備份檔的範圍標記顏色不正確';
     if (!STATUSES.includes(mk.status)) return '備份檔的範圍標記狀態不正確';
     if (mk.text !== undefined && typeof mk.text !== 'string') return '備份檔的範圍標記說明不正確';

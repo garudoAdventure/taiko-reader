@@ -1,5 +1,5 @@
 import { computeStats } from '../model/stats.js';
-import { clampRanges, filterPractice, STATUSES, summarizeLogs, historyOf, isRetractable } from '../model/annotations.js';
+import { clampRanges, filterPractice, rangeLabel, STATUSES, summarizeLogs, historyOf, isRetractable } from '../model/annotations.js';
 
 export const TABS = [
   { id: 'practice', label: '練習段' },
@@ -77,7 +77,7 @@ function renderNotes(el, ctx) {
     const li = document.createElement('li');
     li.className = `note-item${out ? ' out' : ''}`;
     const isRange = k.kind === 'range';
-    const where = isRange ? (k.m0 === k.m1 ? `第 ${k.m0 + 1} 小節` : `第 ${k.m0 + 1}–${k.m1 + 1} 小節`) : `第 ${k.m + 1} 小節`;
+    const where = isRange ? rangeLabel(k, ctx.chart) : `第 ${k.m + 1} 小節`;
     const main = document.createElement('button');
     main.type = 'button';
     main.className = 'note-main';
@@ -109,7 +109,7 @@ function renderNotes(el, ctx) {
 export const STATUS_LABEL = { todo: '待練', doing: '練習中', done: '已熟練' };
 const FILTERS = [['all', '全部'], ...STATUSES.map((s) => [s, STATUS_LABEL[s]])];
 
-const rangeWhere = (k) => (k.m0 === k.m1 ? `第 ${k.m0 + 1} 小節` : `第 ${k.m0 + 1}–${k.m1 + 1} 小節`);
+
 const div = (cls, text) => { const d = document.createElement('div'); d.className = cls; if (text != null) d.textContent = text; return d; };
 
 // 練習段分頁。ctx.practice＝{ filter, expanded:Set, recent:Map(可撤銷的紀錄 id→時間), }
@@ -147,7 +147,7 @@ function renderPractice(el, ctx) {
     main.className = 'note-main';
     main.disabled = out;
     const dot = document.createElement('span'); dot.className = 'annot-dot'; dot.style.background = k.color; main.append(dot);
-    const w = document.createElement('b'); w.textContent = rangeWhere(k); main.append(w);
+    const w = document.createElement('b'); w.textContent = rangeLabel(k, ctx.chart); main.append(w);
     if (out) { const t = document.createElement('span'); t.className = 'note-tag warn'; t.textContent = '超出譜面'; main.append(t); }
     const txt = document.createElement('span'); txt.className = 'note-text'; txt.textContent = k.text || ''; main.append(txt);
     main.addEventListener('click', () => ctx.onJump && ctx.onJump(k.m0));
@@ -161,7 +161,7 @@ function renderPractice(el, ctx) {
     const seg = document.createElement('div');
     seg.className = 'seg';
     seg.setAttribute('role', 'group');
-    seg.setAttribute('aria-label', `${rangeWhere(k)}狀態`);
+    seg.setAttribute('aria-label', `${rangeLabel(k, ctx.chart)}狀態`);
     for (const s of STATUSES) {
       const b = rowBtn(STATUS_LABEL[s], `seg-btn${s === status ? ' on' : ''}`, null, () => ctx.onStatus(k.id, s));
       b.setAttribute('aria-pressed', String(s === status));
@@ -169,19 +169,19 @@ function renderPractice(el, ctx) {
     }
     act.append(seg);
     if (!out) {
-      act.append(rowBtn('可', 'prac-ok', `${rangeWhere(k)}記錄：可`, () => ctx.onLog(k.id, true)));
-      act.append(rowBtn('不可', 'prac-ng', `${rangeWhere(k)}記錄：不可`, () => ctx.onLog(k.id, false)));
+      act.append(rowBtn('可', 'prac-ok', `${rangeLabel(k, ctx.chart)}記錄：可`, () => ctx.onLog(k.id, true)));
+      act.append(rowBtn('不可', 'prac-ng', `${rangeLabel(k, ctx.chart)}記錄：不可`, () => ctx.onLog(k.id, false)));
     }
     // 「已記錄」與「撤銷」在整個撤銷視窗內一起顯示（以紀錄時間判斷）
     const now = Date.now();
     const fresh = [...ui.recent.entries()].filter(([, e]) => e.rangeId === k.id && isRetractable(e.addedAt, now)).sort((a, b) => b[1].addedAt - a[1].addedAt)[0];
     if (fresh) {
       const f = document.createElement('span'); f.className = 'prac-flash'; f.setAttribute('role', 'status'); f.textContent = '已記錄'; act.append(f);
-      const u = rowBtn('撤銷', 'prac-undo', `${rangeWhere(k)}撤銷剛記錄的結果`, () => ctx.onRetract(fresh[0]));
+      const u = rowBtn('撤銷', 'prac-undo', `${rangeLabel(k, ctx.chart)}撤銷剛記錄的結果`, () => ctx.onRetract(fresh[0]));
       u.disabled = !fresh[1].saved;
       act.append(u);
     }
-    const tg = rowBtn(open ? '收起' : `歷史（${sum.count}）`, '', `${open ? '收起' : '展開'}${rangeWhere(k)}歷史`, () => {
+    const tg = rowBtn(open ? '收起' : `歷史（${sum.count}）`, '', `${open ? '收起' : '展開'}${rangeLabel(k, ctx.chart)}歷史`, () => {
       if (open) ui.expanded.delete(k.id); else ui.expanded.add(k.id);
       ctx.rerender();
     });
@@ -195,7 +195,7 @@ function renderPractice(el, ctx) {
       const memo = document.createElement('textarea');
       memo.className = 'annot-text prac-memo';
       memo.rows = 2;
-      memo.setAttribute('aria-label', `${rangeWhere(k)}備註（附在最新一筆）`);
+      memo.setAttribute('aria-label', `${rangeLabel(k, ctx.chart)}備註（附在最新一筆）`);
       if (hist.length) {
         memo.placeholder = '備註（附在最新一筆）';
         memo.value = hist[0].memo || '';

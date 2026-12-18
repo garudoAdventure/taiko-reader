@@ -124,3 +124,13 @@ test('超出譜面的小節筆記與範圍仍可匯入（之後標示「超出�
   const r = parseImport(text(ex));
   assert.equal(r.ok, true, r.error);
 });
+
+test('匯入：範圍標記的拍子位置（t0/t1）可省略；有的話要合理', () => {
+  const { c, marks, logs } = fixture();
+  const tryRange = (extra) => { const ex = structuredClone(buildExport(c, marks, logs)); Object.assign(ex.marks[1], extra); return parseImport(text(ex)).ok; };
+  assert.equal(tryRange({}), true);
+  assert.equal(tryRange({ t0: 48, t1: 96 }), true);
+  assert.equal(tryRange({ t0: 96, t1: 48 }), false);
+  assert.equal(tryRange({ t0: 48 }), false);
+  assert.equal(tryRange({ t0: 1.5, t1: 96 }), false);
+});

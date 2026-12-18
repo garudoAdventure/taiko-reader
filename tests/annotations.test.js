@@ -139,3 +139,39 @@ test('historyOf：沒有 ts 的舊紀錄退回用 at；makeLog 附上數字 ts',
   assert.deepEqual(historyOf(logs, 'r').map((l) => l.id), ['b', 'a']);
   assert.equal(typeof makeLog('s', 'r', true).ts, 'number');
 });
+
+// ── 範圍不以小節為單位（16 分音符格）
+import { buildTimeline } from '../src/model/timing.js';
+import { RANGE_STEP, rangeSpan, snapRangeTick, rangeFromTicks, rangeLabel } from '../src/model/annotations.js';
+const chart4 = () => ({ measures: [0, 1, 2].map(() => ({ beats: 4, grid: 4, gogo: false, notes: [] })), events: [{ m: 0, t: 0, bpm: 120 }] });
+
+test('rangeSpan：舊資料（無 t0/t1）＝整小節；有 t0/t1 照用；起點小節不存在回 null、終點超出截到結尾', () => {
+  const tl = buildTimeline(chart4());
+  assert.deepEqual(rangeSpan(tl, { m0: 1, m1: 1 }), { s: 192, e: 384 });
+  assert.deepEqual(rangeSpan(tl, { m0: 0, t0: 48, m1: 1, t1: 12 }), { s: 48, e: 204 });
+  assert.deepEqual(rangeSpan(tl, { m0: 2, m1: 5 }), { s: 384, e: 576 });
+  assert.equal(rangeSpan(tl, { m0: 5, m1: 6 }), null);
+});
+
+test('snapRangeTick 吸附到 16 分音符格；rangeFromTicks 正規化且至少一格', () => {
+  const tl = buildTimeline(chart4());
+  assert.equal(RANGE_STEP, 12);
+  assert.equal(snapRangeTick(tl, 17), 12);
+  assert.equal(snapRangeTick(tl, 19), 24);
+  assert.equal(snapRangeTick(tl, 9999), tl.totalTicks);
+  assert.deepEqual(rangeFromTicks(tl, 250, 50), { m0: 0, t0: 48, m1: 1, t1: 60 });
+  assert.deepEqual(rangeFromTicks(tl, 100, 101), { m0: 0, t0: 96, m1: 0, t1: 108 });
+  // 結尾落在小節線上：終點屬於前一小節的尾端
+  assert.deepEqual(rangeFromTicks(tl, 48, 192), { m0: 0, t0: 48, m1: 0, t1: 192 });
+  // 起點在最尾端：往前退一格
+  assert.deepEqual(rangeFromTicks(tl, 576, 576), { m0: 2, t0: 180, m1: 2, t1: 192 });
+});
+
+test('rangeLabel：整小節、對齊拍子、16 分音符位置', () => {
+  const c = chart4();
+  assert.equal(rangeLabel({ m0: 1, m1: 2 }, c), '第 2–3 小節');
+  assert.equal(rangeLabel({ m0: 1, t0: 0, m1: 1, t1: 192 }, c), '第 2 小節');
+  assert.equal(rangeLabel({ m0: 0, t0: 48, m1: 0, t1: 144 }, c), '第 1 小節第 2–3 拍');
+  assert.equal(rangeLabel({ m0: 0, t0: 60, m1: 0, t1: 168 }, c), '第 1 小節第 2¼–4¼ 拍');
+  assert.equal(rangeLabel({ m0: 0, t0: 48, m1: 2, t1: 96 }, c), '第 1 小節第 2 拍–第 3 小節第 2 拍');
+});
