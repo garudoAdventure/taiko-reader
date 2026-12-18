@@ -10,7 +10,7 @@ const DEFAULT_COLORS = {
 const STATUS_LABEL = { todo: '待練', doing: '練習中', done: '已熟練' };
 const isBig = (type) => type === 'D' || type === 'K';
 const laneMid = (STRIP.lane[0] + STRIP.lane[1]) / 2;
-export const JUDGE_AT = 0.25; // 判定線位置（可視寬度比例）
+export const JUDGE_AT = 0.12; // 判定線位置（可視寬度比例）
 
 // 長帶內容座標＝前導空白＋時間軸座標：前導 JUDGE_AT×W、尾端 (1−JUDGE_AT)×W，
 // 讓 tick 0 與譜面結尾都能對到判定線。這是繪製、點擊、判定 tick、捲動共用的唯一來源
@@ -227,6 +227,13 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
   }
 
   scroller.addEventListener('scroll', () => { schedule(); emit('scroll', { x: scroller.scrollLeft }); }, { passive: true });
+  // 直向滾輪＝橫向捲動（橫向滑動／Shift 滾輪照瀏覽器原生；Ctrl 滾輪留給縮放）
+  scroller.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? viewW() : 1;
+    api.setScrollX(scroller.scrollLeft + e.deltaY * unit);
+  }, { passive: false });
   const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => schedule()) : null;
   if (ro) ro.observe(scroller);
 
@@ -238,19 +245,22 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     return hitTest(s.chart, s.tl, px + scroller.scrollLeft - lead(), py, s.view.mode, s.view.ppb);
   };
   let down = null;
-  const clearDown = () => { if (down) clearTimeout(down.timer); down = null; };
+  const clearDown = () => { if (down) clearTimeout(down.timer); down = null; canvas.classList.remove('panning'); };
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     clearDown();
     const { px, py } = local(e), hit = hitAt(px, py);
     down = { px, py, hit, moved: false, long: false, drag: hit && hit.kind === 'number' && e.pointerType !== 'touch' ? hit.m : null, id: e.pointerId };
+    // 滑鼠在號碼列以外按住拖曳＝捲動長條（觸控由瀏覽器原生 pan-x 處理）
+    if (e.pointerType === 'mouse' && down.drag == null) { down.pan = { x: e.clientX, sx: scroller.scrollLeft }; e.preventDefault(); }
     down.timer = setTimeout(() => { if (down && !down.moved) { down.long = true; emit('longpress', down.hit); } }, 500);
-    if (down.drag != null) canvas.setPointerCapture?.(e.pointerId);
+    if (down.drag != null || down.pan) canvas.setPointerCapture?.(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!down || e.pointerId !== down.id) return;
     const { px, py } = local(e);
-    if (!down.moved && Math.hypot(px - down.px, py - down.py) > 8) { down.moved = true; clearTimeout(down.timer); }
+    if (!down.moved && Math.hypot(px - down.px, py - down.py) > 8) { down.moved = true; clearTimeout(down.timer); if (down.pan) canvas.classList.add('panning'); }
+    if (down.moved && down.pan) { api.setScrollX(down.pan.sx - (e.clientX - down.pan.x)); return; }
     if (down.moved && down.drag != null) {
       const cur = hitAt(Math.max(0, px), STRIP.numberRow[0] + 1);
       if (cur) emit('dragnumbers', { m0: Math.min(down.drag, cur.m), m1: Math.max(down.drag, cur.m) });
