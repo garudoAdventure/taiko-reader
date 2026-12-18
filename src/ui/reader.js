@@ -15,8 +15,9 @@ const PREF_KEY = 'taiko.reader.panel';
 function loadPref() {
   try {
     const p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
-    return { tab: TABS.some((t) => t.id === p.tab) ? p.tab : 'practice', collapsed: !!p.collapsed };
-  } catch { return { tab: 'practice', collapsed: false }; }
+    const ppb = Number.isFinite(p.ppb) ? Math.round(Math.min(PPB_MAX, Math.max(PPB_MIN, p.ppb))) : PPB_DEFAULT;
+    return { tab: TABS.some((t) => t.id === p.tab) ? p.tab : 'practice', collapsed: !!p.collapsed, ppb };
+  } catch { return { tab: 'practice', collapsed: false, ppb: PPB_DEFAULT }; }
 }
 function savePref(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch { /* 無法存取 localStorage 時略過 */ } }
 
@@ -30,8 +31,8 @@ function el(tag, cls, text, attrs) {
 const button = (label, cls, attrs) => el('button', `btn ${cls || ''}`.trim(), label, { type: 'button', ...attrs });
 
 export function mountReader(root, { repo, songId, caps = {} }) {
-  const view = { mode: 'game', ppb: PPB_DEFAULT, handMode: false, judge: true };
   const pref = loadPref();
+  const view = { mode: 'game', ppb: pref.ppb, handMode: false, judge: true };
   let chart = null, tl = null, marks = [], logs = [], strip = null, alive = true, annotator = null, unwatch = null;
   const undo = createUndo(50);
   const serial = createSerialUndo(undo, { onError: (e) => annotator && annotator.showError(e), onSettle: () => syncUndo() });
@@ -280,6 +281,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     if (!strip || ppb === view.ppb) return;
     const tick = strip.judgeTick();
     view.ppb = ppb;
+    pref.ppb = ppb; savePref(pref);
     strip.render();
     strip.scrollToTick(tick);
     noteSet();
