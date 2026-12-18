@@ -12,6 +12,9 @@ import { exportSong } from '../store/transfer.js';
 // 每拍基本寬度（HS 1）；「時間」模式再乘上各段的 HS 與這首歌自己的 HS 倍率
 const PPB = 90;
 const PREF_KEY = 'taiko.reader.panel';
+// 整條譜面的縮放（所有歌共用）：100% 為最大，只能縮小看更多範圍
+const SCALE_MIN = 0.5, SCALE_STEP = 0.1;
+const clampScale = (v) => Math.round(Math.min(1, Math.max(SCALE_MIN, v)) * 10) / 10;
 // 每首歌的 HS 倍率（存在這台裝置）：0.5～4，每次 0.1
 const HS_KEY = 'taiko.reader.hs', HS_MIN = 0.5, HS_MAX = 4, HS_STEP = 0.1;
 const clampHs = (v) => Math.round(Math.min(HS_MAX, Math.max(HS_MIN, v)) * 10) / 10;
@@ -29,8 +32,9 @@ function saveSongHs(id, v) {
 function loadPref() {
   try {
     const p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
-    return { tab: TABS.some((t) => t.id === p.tab) ? p.tab : 'practice', collapsed: !!p.collapsed };
-  } catch { return { tab: 'practice', collapsed: false }; }
+    const scale = Number.isFinite(p.scale) ? clampScale(p.scale) : 1;
+    return { tab: TABS.some((t) => t.id === p.tab) ? p.tab : 'practice', collapsed: !!p.collapsed, scale };
+  } catch { return { tab: 'practice', collapsed: false, scale: 1 }; }
 }
 function savePref(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch { /* 無法存取 localStorage 時略過 */ } }
 
@@ -46,7 +50,7 @@ const button = (label, cls, attrs) => el('button', `btn ${cls || ''}`.trim(), la
 export function mountReader(root, { repo, songId, caps = {} }) {
   const pref = loadPref();
   let songHs = loadSongHs(songId);
-  const view = { mode: 'game', ppb: PPB * songHs, handMode: true, judge: true }; // 手順列永遠顯示，點音符即可標 L／R
+  const view = { mode: 'game', ppb: PPB * songHs, scale: pref.scale, handMode: true, judge: true }; // 手順列永遠顯示，點音符即可標 L／R
   let chart = null, tl = null, marks = [], logs = [], strip = null, alive = true, annotator = null, unwatch = null;
   const undo = createUndo(50);
   const serial = createSerialUndo(undo, { onError: (e) => annotator && annotator.showError(e), onSettle: () => syncUndo() });
@@ -62,6 +66,11 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const hsLbl = el('span', 'hs-lbl', '', { 'aria-live': 'polite' });
   const bHsUp = button('＋', 'seg-btn', { 'aria-label': 'HS 加 0.1' });
   hsGrp.append(bHsDown, hsLbl, bHsUp);
+  const zoomGrp = el('div', 'seg', null, { role: 'group', 'aria-label': '譜面縮放' });
+  const bZoomOut = button('－', 'seg-btn', { 'aria-label': '縮小譜面' });
+  const zoomLbl = el('span', 'hs-lbl', '', { 'aria-live': 'polite' });
+  const bZoomIn = button('＋', 'seg-btn', { 'aria-label': '放大譜面' });
+  zoomGrp.append(bZoomOut, zoomLbl, bZoomIn);
   const bPlay = button('▶ 播放', 'play', { disabled: '', 'aria-pressed': 'false' });
   const bDiv = button('分隔線', '', { disabled: '', 'aria-pressed': 'false', title: '點軌道插入分隔線（32 分音符），點線刪除，拖曳線移動' });
   const bPrac = button('練習段', '', { disabled: '', 'aria-pressed': 'false', title: '在軌道上拖曳選取，新增練習段' });
@@ -70,7 +79,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   // 中間的控制項放進可橫向捲動的群組：標題先縮短（省略號），再不夠就捲動；← 與 ⋯ 固定在兩端、不會被裁掉
   const mid = el('div', 'tb-mid');
-  mid.append(title, bMode, hsGrp, bPlay, bDiv, bPrac, bUndo, bRedo);
+  mid.append(title, bMode, hsGrp, zoomGrp, bPlay, bDiv, bPrac, bUndo, bRedo);
   bar.append(back, mid, bMore);
 
   // 「⋯」選單：匯出、編輯譜面
@@ -199,6 +208,9 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     hsLbl.textContent = `HS ${songHs.toFixed(1)}`;
     bHsDown.disabled = songHs <= HS_MIN;
     bHsUp.disabled = songHs >= HS_MAX;
+    zoomLbl.textContent = `${Math.round(view.scale * 100)}%`;
+    bZoomOut.disabled = view.scale <= SCALE_MIN;
+    bZoomIn.disabled = view.scale >= 1;
     syncUndo();
   }
   function syncUndo() {
@@ -272,6 +284,19 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     noteSet();
     syncToolbar();
   }
+  // 譜面縮放：整條長帶（音符、軌道、文字）等比縮小，判定線上的位置不變
+  function setScale(next) {
+    const v = clampScale(next);
+    if (!strip || v === view.scale) return;
+    const tick = strip.judgeTick();
+    view.scale = v; pref.scale = v; savePref(pref);
+    strip.render();
+    strip.scrollToTick(tick);
+    noteSet();
+    syncToolbar();
+  }
+  bZoomOut.addEventListener('click', () => setScale(view.scale - SCALE_STEP));
+  bZoomIn.addEventListener('click', () => setScale(view.scale + SCALE_STEP));
   bHsDown.addEventListener('click', () => setSongHs(songHs - HS_STEP));
   bHsUp.addEventListener('click', () => setSongHs(songHs + HS_STEP));
 

@@ -206,32 +206,39 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
   const EDGE_ROW = 20, EDGE_HIT = 8; // 範圍兩端把手：在最底下那一列
 
   const state = () => ({ chart: getChart(), tl: getTimeline(), marks: getMarks() || [], view: { ...getView(), colors } });
-  const viewW = () => Math.max(1, Math.floor(scroller.clientWidth));
+  // 縮放：view.scale（≤1）把整條長帶等比縮小。繪製與點擊都用「邏輯座標」（未縮放），
+  // 捲動位置（scrollLeft、setScrollX／getScrollX）則是實際像素：邏輯 x × scale
+  const zoom = () => { const z = (getView() || {}).scale; return z > 0 && z <= 1 ? z : 1; };
+  const physW = () => Math.max(1, Math.floor(scroller.clientWidth));
+  const viewW = () => physW() / zoom();
+  const sl = () => scroller.scrollLeft / zoom();
   const curHeight = () => {
     const mk = getMarks() || [];
     return stripHeight(!!(getView() || {}).handMode || mk.some((k) => k.kind === 'hands' && Object.keys(k.map || {}).length), mk.some((k) => k.kind === 'range'));
   };
   const lead = () => stripLead(viewW());
-  const totalWidth = ({ tl, view }) => stripContentWidth(viewW(), tl && tl.segs.length ? xAt(tl, tl.totalTicks, view.mode, view.ppb) : 0);
+  const totalWidth = ({ tl, view }) => stripContentWidth(viewW(), tl && tl.segs.length ? xAt(tl, tl.totalTicks, view.mode, view.ppb) : 0) * zoom();
 
+  // cssW／cssH：邏輯寬高（繪製用）；畫布實際大小＝邏輯 × scale
   function resize() {
-    const w = Math.max(1, Math.floor(scroller.clientWidth)), dpr = window.devicePixelRatio || 1;
-    const h = curHeight();
-    if (w === cssW && h === cssH && canvas.width === Math.round(w * dpr)) return;
+    const z = zoom(), pw = physW(), dpr = window.devicePixelRatio || 1;
+    const w = pw / z, h = curHeight(), ph = Math.round(h * z);
+    if (w === cssW && h === cssH && canvas.width === Math.round(pw * dpr) && canvas.height === Math.round(ph * dpr)) return;
     cssW = w; cssH = h;
     spacer.style.width = `${totalWidth(state())}px`;
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
+    canvas.width = Math.round(pw * dpr); canvas.height = Math.round(ph * dpr);
+    canvas.style.width = `${pw}px`; canvas.style.height = `${ph}px`;
   }
 
   function paint() {
     raf = 0;
     resize();
     const s = state(), dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const z = zoom();
+    ctx.setTransform(dpr * z, 0, 0, dpr * z, 0, 0);
     ctx.fillStyle = colors.bg; ctx.fillRect(0, 0, cssW, cssH);
     if (!s.chart || !s.tl || !s.chart.measures.length || !(s.view.ppb > 0)) return;
-    const sx = scroller.scrollLeft, ld = stripLead(cssW);
+    const sx = sl(), ld = stripLead(cssW);
     const { m0, m1 } = visibleMeasures(s.tl, sx - ld, cssW, s.view.mode, s.view.ppb);
     drawRange(ctx, { chart: s.chart, tl: s.tl, marks: s.marks, view: s.view, m0: Math.max(0, m0 - 1), m1: m1 + 1, originX: ld - sx, height: cssH });
     drawHandles(s, ld - sx);
@@ -306,20 +313,20 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
   if (ro) ro.observe(scroller);
 
   // 指標：點擊、長按、小節號碼列拖曳
-  const local = (e) => { const r = canvas.getBoundingClientRect(); return { px: e.clientX - r.left, py: e.clientY - r.top }; };
+  const local = (e) => { const r = canvas.getBoundingClientRect(), z = zoom(); return { px: (e.clientX - r.left) / z, py: (e.clientY - r.top) / z }; };
   const hitAt = (px, py) => {
     const s = state();
     if (!s.chart || !s.tl || !(s.view.ppb > 0)) return null;
-    return hitTest(s.chart, s.tl, px + scroller.scrollLeft - lead(), py, s.view.mode, s.view.ppb);
+    return hitTest(s.chart, s.tl, px + sl() - lead(), py, s.view.mode, s.view.ppb);
   };
   // 畫面 x → 譜面上的絕對 tick（未吸附）
-  const tickAtPx = (px) => { const st = state(); return tickAtX(st.tl, px + scroller.scrollLeft - lead(), st.view.mode, st.view.ppb); };
+  const tickAtPx = (px) => { const st = state(); return tickAtX(st.tl, px + sl() - lead(), st.view.mode, st.view.ppb); };
   // 滑鼠是否指在某個範圍的一端把手上：回傳 { id, fixed（另一端的 tick） }
   const edgeAt = (px, py) => {
     const st = state();
     if (!st.chart || !st.tl || !(st.view.ppb > 0) || py < cssH - EDGE_ROW) return null;
     let best = null, bd = EDGE_HIT + 0.01;
-    for (const { k, sp, xs, xe } of rangeEdges(st, lead() - scroller.scrollLeft)) {
+    for (const { k, sp, xs, xe } of rangeEdges(st, lead() - sl())) {
       const ds = Math.abs(px - xs), de = Math.abs(px - xe);
       if (ds < bd) { bd = ds; best = { id: k.id, fixed: sp.e }; }
       if (de < bd) { bd = de; best = { id: k.id, fixed: sp.s }; }
@@ -330,7 +337,7 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
   const dividerNear = (px) => {
     const st = state();
     if (!st.tl) return null;
-    const ox = lead() - scroller.scrollLeft;
+    const ox = lead() - sl();
     let best = null, bd = 8.01;
     for (const k of st.marks) {
       if (k.kind !== 'divider') continue;
@@ -412,7 +419,7 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     scrollToTick(tick, align = JUDGE_AT) {
       const s = state();
       if (!s.tl) return;
-      api.setScrollX(xAt(s.tl, tick, s.view.mode, s.view.ppb) + lead() - align * viewW());
+      api.setScrollX((xAt(s.tl, tick, s.view.mode, s.view.ppb) + lead() - align * viewW()) * zoom());
     },
     scrollToMeasure(m, align = JUDGE_AT) {
       const s = state();
@@ -423,7 +430,7 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     judgeTick() {
       const s = state();
       if (!s.tl) return 0;
-      return tickAtX(s.tl, scroller.scrollLeft - lead() + viewW() * JUDGE_AT, s.view.mode, s.view.ppb);
+      return tickAtX(s.tl, sl() - lead() + viewW() * JUDGE_AT, s.view.mode, s.view.ppb);
     },
     setPreview(r) { preview = r ? { ...r } : null; schedule(); },
     setGhost(p) { ghost = p ? { ...p } : null; schedule(); },
