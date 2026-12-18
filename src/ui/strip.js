@@ -1,7 +1,7 @@
 import { TPB } from '../model/chart.js';
 import { absTick, tickAtX, xAt } from '../model/timing.js';
 import { STRIP, stripHeight, hitTest, visibleMeasures } from './geometry.js';
-import { rangeSpan, rangeFromTicks, rangeLabel } from '../model/annotations.js';
+import { rangeSpan, rangeFromTicks, rangeLabel, dividerAt, dividerTick } from '../model/annotations.js';
 
 const DEFAULT_COLORS = {
   bg: '#cfcfcf', lane: '#5d5d5d', lane2: '#4a4a4a', don: '#e8432f', ka: '#3fb6d6',
@@ -127,6 +127,17 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
     }
   }
 
+  // 分隔線（筆記用）：黑色虛線，畫在音符底下，長度與灰色軌道相同
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+  for (const k of marks) {
+    if (k.kind !== 'divider' || !(k.m >= a && k.m <= b)) continue;
+    const tk = dividerTick(tl, k);
+    if (tk == null) continue;
+    const dx = Math.round(originX + xAt(tl, tk, mode, ppb)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(dx, ly0); ctx.lineTo(dx, ly1); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
   // 音符：大音符先畫；同一種大小由後往前畫，讓前面的音符在上面
   for (const big of [true, false]) {
     for (let m = b; m >= a; m--) {
@@ -191,6 +202,7 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
   let colors = readColors(document.documentElement);
   let raf = 0, cssW = 0, cssH = 0;
   let preview = null; // 拖曳／選取中的範圍 { m0, t0?, m1, t1? }
+  let ghost = null; // 拖曳中的分隔線新位置 { m, t }
   const EDGE_ROW = 20, EDGE_HIT = 8; // 範圍兩端把手：在最底下那一列
 
   const state = () => ({ chart: getChart(), tl: getTimeline(), marks: getMarks() || [], view: { ...getView(), colors } });
@@ -224,6 +236,14 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     drawRange(ctx, { chart: s.chart, tl: s.tl, marks: s.marks, view: s.view, m0: Math.max(0, m0 - 1), m1: m1 + 1, originX: ld - sx, height: cssH });
     drawHandles(s, ld - sx);
     if (preview) drawPreview(s, ld - sx);
+    if (ghost) {
+      const tk = dividerTick(s.tl, ghost);
+      if (tk != null) {
+        const gx = Math.round(ld - sx + xAt(s.tl, tk, s.view.mode, s.view.ppb)) + 0.5;
+        ctx.strokeStyle = colors.acc; ctx.lineWidth = 3; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, cssH); ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
     if (s.view.judge) {
       const jx = Math.round(cssW * JUDGE_AT) + 0.5;
       ctx.strokeStyle = colors.acc; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
@@ -306,6 +326,22 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     }
     return best;
   };
+  // 分隔線模式：指標附近（8px 內）的分隔線
+  const dividerNear = (px) => {
+    const st = state();
+    if (!st.tl) return null;
+    const ox = lead() - scroller.scrollLeft;
+    let best = null, bd = 8.01;
+    for (const k of st.marks) {
+      if (k.kind !== 'divider') continue;
+      const tk = dividerTick(st.tl, k);
+      if (tk == null) continue;
+      const d = Math.abs(px - (ox + xAt(st.tl, tk, st.view.mode, st.view.ppb)));
+      if (d < bd) { bd = d; best = k; }
+    }
+    return best;
+  };
+  const tool = () => (getView() || {}).tool || null;
   let down = null;
   const clearDown = () => { if (down) clearTimeout(down.timer); down = null; canvas.classList.remove('panning'); };
   canvas.addEventListener('pointerdown', (e) => {
@@ -314,40 +350,61 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     const { px, py } = local(e), hit = hitAt(px, py);
     const mouse = e.pointerType === 'mouse';
     down = { px, py, hit, moved: false, long: false, drag: null, id: e.pointerId };
-    const edge = mouse ? edgeAt(px, py) : null;
+    const edge = mouse ? edgeAt(px, py) : null, tl0 = tool();
     if (edge) { down.resize = edge; e.preventDefault(); }
+    else if (tl0 === 'practice') { down.drag = tickAtPx(px); down.practice = true; e.preventDefault(); }
+    else if (tl0 === 'divider' && mouse && dividerNear(px)) { down.moveDiv = dividerNear(px); e.preventDefault(); }
+    else if (tl0 === 'divider') { if (mouse) { down.pan = { x: e.clientX, sx: scroller.scrollLeft }; e.preventDefault(); } }
     else if (hit && hit.kind === 'number' && e.pointerType !== 'touch') down.drag = tickAtPx(px);
     // 滑鼠在號碼列與把手以外按住拖曳＝捲動長條（觸控由瀏覽器原生 pan-x 處理）
     else if (mouse) { down.pan = { x: e.clientX, sx: scroller.scrollLeft }; e.preventDefault(); }
-    if (!down.resize) down.timer = setTimeout(() => { if (down && !down.moved) { down.long = true; emit('longpress', down.hit); } }, 500);
-    if (down.drag != null || down.pan || down.resize) canvas.setPointerCapture?.(e.pointerId);
+    if (!down.resize && !tl0) down.timer = setTimeout(() => { if (down && !down.moved) { down.long = true; emit('longpress', down.hit); } }, 500);
+    if (down.drag != null || down.pan || down.resize || down.moveDiv) canvas.setPointerCapture?.(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!down && e.pointerType === 'mouse') {
-      const { px, py } = local(e), onEdge = !!edgeAt(px, py), h = onEdge ? null : hitAt(px, py);
+      const { px, py } = local(e), onEdge = !!edgeAt(px, py) || (tool() === 'divider' && !!dividerNear(px)), h = onEdge || tool() ? null : hitAt(px, py);
       canvas.classList.toggle('on-edge', onEdge);
       canvas.classList.toggle('on-numbers', !!(h && h.kind === 'number'));
     }
     if (!down || e.pointerId !== down.id) return;
     const { px, py } = local(e);
-    if (!down.moved && Math.hypot(px - down.px, py - down.py) > (down.resize ? 2 : 8)) { down.moved = true; clearTimeout(down.timer); if (down.pan) canvas.classList.add('panning'); }
+    if (!down.moved && Math.hypot(px - down.px, py - down.py) > (down.resize || down.moveDiv ? 2 : 8)) { down.moved = true; clearTimeout(down.timer); if (down.pan) canvas.classList.add('panning'); }
     if (!down.moved) return;
     if (down.pan) { api.setScrollX(down.pan.sx - (e.clientX - down.pan.x)); return; }
     const st = state();
     if (down.resize) {
       down.range = rangeFromTicks(st.tl, down.resize.fixed, tickAtPx(px));
       emit('resizerange', { id: down.resize.id, range: down.range });
+    } else if (down.moveDiv) {
+      down.divPos = dividerAt(st.tl, tickAtPx(px));
+      emit('dividermove', { id: down.moveDiv.id, pos: down.divPos });
     } else if (down.drag != null) {
-      emit('dragnumbers', rangeFromTicks(st.tl, down.drag, tickAtPx(px)));
+      emit(down.practice ? 'dragpractice' : 'dragnumbers', rangeFromTicks(st.tl, down.drag, tickAtPx(px)));
     }
   });
   canvas.addEventListener('pointerup', (e) => {
     if (!down || e.pointerId !== down.id) return;
     const d = down; clearDown();
     if (d.resize) { if (d.range) emit('resizeend', { id: d.resize.id, range: d.range }); return; }
+    if (d.moveDiv) {
+      if (d.divPos) emit('dividermoveend', { id: d.moveDiv.id, pos: d.divPos });
+      else emit('dividertap', { near: d.moveDiv, pos: null });
+      return;
+    }
+    if (tool() === 'divider') {
+      if (!d.moved) { const st = state(); emit('dividertap', { near: dividerNear(d.px), pos: st.tl ? dividerAt(st.tl, tickAtPx(d.px)) : null }); }
+      return;
+    }
+    if (d.practice) { if (!d.moved) emit('practicetap', null); return; }
     if (!d.moved && !d.long) emit('tap', d.hit);
   });
-  canvas.addEventListener('pointercancel', () => { const d = down; clearDown(); if (d && d.resize) emit('resizeend', { id: d.resize.id, range: null }); });
+  canvas.addEventListener('pointercancel', () => {
+    const d = down; clearDown();
+    if (d && d.resize) emit('resizeend', { id: d.resize.id, range: null });
+    if (d && d.moveDiv) emit('dividermoveend', { id: d.moveDiv.id, pos: null });
+    if (d && d.practice) emit('practicecancel', null);
+  });
 
   const api = {
     render,
@@ -369,6 +426,7 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
       return tickAtX(s.tl, scroller.scrollLeft - lead() + viewW() * JUDGE_AT, s.view.mode, s.view.ppb);
     },
     setPreview(r) { preview = r ? { ...r } : null; schedule(); },
+    setGhost(p) { ghost = p ? { ...p } : null; schedule(); },
     setScrollX(x) { scroller.scrollLeft = Math.max(0, x); schedule(); },
     getScrollX: () => scroller.scrollLeft,
     destroy() {

@@ -34,12 +34,35 @@ export function rangeSpan(tl, r) {
   return e > s ? { s, e } : { s, e: Math.min(tl.totalTicks, s + RANGE_STEP) };
 }
 
-// 絕對 tick 吸附到所在小節的 16 分音符格
-export function snapRangeTick(tl, tick) {
+// 絕對 tick 吸附到所在小節的格子（預設 16 分音符）
+export function snapRangeTick(tl, tick, step = RANGE_STEP) {
   const k = Math.min(Math.max(tick, 0), tl.totalTicks);
   if (k >= tl.totalTicks) return tl.totalTicks;
   const m = measureAtTick(tl, k), t0 = tl.measureTick0[m];
-  return Math.min(t0 + Math.round((k - t0) / RANGE_STEP) * RANGE_STEP, t0 + measureLen(tl, m));
+  return Math.min(t0 + Math.round((k - t0) / step) * step, t0 + measureLen(tl, m));
+}
+
+// ── 分隔線：筆記用的黑色虛線，位置對齊 32 分音符格；一條一筆文件
+export const DIVIDER_STEP = TPB / 8;
+export function makeDivider(songId, m, t) {
+  return { id: newId(), songId, kind: 'divider', m, t, updatedAt: localStamp() };
+}
+// 絕對 tick → 分隔線位置 {m, t}（吸附 32 分音符；落在小節線上算下一小節的開頭）
+export function dividerAt(tl, tick) {
+  const k = snapRangeTick(tl, tick, DIVIDER_STEP), n = tl.measureTick0.length;
+  const m = Math.min(measureAtTick(tl, k), n - 1);
+  return { m, t: k - tl.measureTick0[m] };
+}
+export function dividerTick(tl, d) {
+  return d.m >= 0 && d.m < tl.measureTick0.length ? tl.measureTick0[d.m] + d.t : null;
+}
+
+// 新練習段的預設名稱：練習段 N（N 取目前沒用到的最小號碼）
+export function nextPracticeName(ranges) {
+  const used = new Set(ranges.map((r) => /^練習段 (\d+)$/.exec(r.text || '')).filter(Boolean).map((x) => Number(x[1])));
+  let i = 1;
+  while (used.has(i)) i++;
+  return `練習段 ${i}`;
 }
 
 // 兩個絕對 tick（任意順序、未吸附）→ 正規化的 {m0,t0,m1,t1}，至少一格長

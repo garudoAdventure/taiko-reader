@@ -49,12 +49,14 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const bIn = button('＋', 'seg-btn', { 'aria-label': '放大' });
   zoomGrp.append(bOut, zoomLbl, bIn);
   const bPlay = button('▶ 播放', 'play', { disabled: '', 'aria-pressed': 'false' });
+  const bDiv = button('分隔線', '', { disabled: '', 'aria-pressed': 'false', title: '點軌道插入分隔線（32 分音符），點線刪除，拖曳線移動' });
+  const bPrac = button('練習段', '', { disabled: '', 'aria-pressed': 'false', title: '在軌道上拖曳選取，新增練習段' });
   const bUndo = button('↶', '', { disabled: '', 'aria-label': '復原', title: '復原（Ctrl＋Z）' });
   const bRedo = button('↷', '', { disabled: '', 'aria-label': '重做', title: '重做（Ctrl＋Shift＋Z）' });
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   // 中間的控制項放進可橫向捲動的群組：標題先縮短（省略號），再不夠就捲動；← 與 ⋯ 固定在兩端、不會被裁掉
   const mid = el('div', 'tb-mid');
-  mid.append(title, bMode, zoomGrp, bPlay, bUndo, bRedo);
+  mid.append(title, bMode, zoomGrp, bPlay, bDiv, bPrac, bUndo, bRedo);
   bar.append(back, mid, bMore);
 
   // 「⋯」選單：匯出、全螢幕、編輯譜面
@@ -311,6 +313,24 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   stripHost.addEventListener('touchend', endPinch, { passive: true });
   stripHost.addEventListener('touchcancel', endPinch, { passive: true });
 
+  // 工具模式：分隔線／練習段（同時只開一種；Esc 或再按一次離開）
+  function setTool(t) {
+    view.tool = t && view.tool !== t ? t : null;
+    for (const [b, id] of [[bDiv, 'divider'], [bPrac, 'practice']]) {
+      b.classList.toggle('on', view.tool === id);
+      b.setAttribute('aria-pressed', String(view.tool === id));
+    }
+    stripHost.classList.toggle('tool-divider', view.tool === 'divider');
+    stripHost.classList.toggle('tool-practice', view.tool === 'practice');
+  }
+  bDiv.addEventListener('click', () => { if (strip) setTool('divider'); });
+  bPrac.addEventListener('click', () => { if (strip) setTool('practice'); });
+  function onToolKey(e) {
+    if (e.key !== 'Escape' || !view.tool || document.querySelector('.dlg-backdrop')) return;
+    e.preventDefault(); setTool(null);
+  }
+  document.addEventListener('keydown', onToolKey);
+
   // 鍵盤 ← → 跳一小節
   function onKey(e) {
     if (!strip || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -367,6 +387,10 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       });
       strip.on('longpress', (hit) => { if (!playback.isPlaying()) annotator.handleLongPress(hit); });
       strip.on('dragnumbers', (range) => { if (!playback.isPlaying()) annotator.handleDragNumbers(range); });
+      strip.on('dragpractice', (range) => { if (!playback.isPlaying()) annotator.handleDragPractice(range); });
+      strip.on('dividertap', (ev) => { if (!playback.isPlaying()) annotator.toggleDivider(ev); });
+      strip.on('dividermove', ({ id, pos }) => { if (!playback.isPlaying()) annotator.moveDivider(id, pos); });
+      strip.on('dividermoveend', ({ id, pos }) => { annotator.moveDividerEnd(id, playback.isPlaying() ? null : pos); });
       strip.on('resizerange', ({ id, range }) => { if (!playback.isPlaying()) annotator.handleResize(id, range); });
       strip.on('resizeend', ({ id, range }) => { annotator.handleResizeEnd(id, playback.isPlaying() ? null : range); });
       unwatch = repo.watchMarks ? repo.watchMarks(songId, (list) => {
@@ -375,7 +399,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       }, (e) => annotator.showError(e)) : null;
       // 後備偵測：輸入事件白名單以外的捲動（空白鍵、PageDown、觸控板、捲軸拖曳、輔助科技）
       strip.on('scroll', ({ x }) => { if (playback.isPlaying() && Math.abs(x - lastSetX) > 1) stopPlay(); });
-      bPlay.disabled = false;
+      bPlay.disabled = false; bDiv.disabled = false; bPrac.disabled = false;
       strip.render();
       syncToolbar();
       syncPanel();
@@ -387,7 +411,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
 
   const api = {
     strip: null, view,
-    destroy() { alive = false; document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange); if (fsEl()) { const ex = document.exitFullscreen || document.webkitExitFullscreen; if (ex) Promise.resolve(ex.call(document)).catch(() => {}); } pracTimers.forEach(clearTimeout); playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); if (strip) strip.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
+    destroy() { alive = false; document.removeEventListener('keydown', onToolKey); document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange); if (fsEl()) { const ex = document.exitFullscreen || document.webkitExitFullscreen; if (ex) Promise.resolve(ex.call(document)).catch(() => {}); } pracTimers.forEach(clearTimeout); playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); if (strip) strip.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
   };
   return api;
 }

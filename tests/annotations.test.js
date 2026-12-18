@@ -175,3 +175,20 @@ test('rangeLabel：整小節、對齊拍子、16 分音符位置', () => {
   assert.equal(rangeLabel({ m0: 0, t0: 60, m1: 0, t1: 168 }, c), '第 1 小節第 2¼–4¼ 拍');
   assert.equal(rangeLabel({ m0: 0, t0: 48, m1: 2, t1: 96 }, c), '第 1 小節第 2 拍–第 3 小節第 2 拍');
 });
+
+import { DIVIDER_STEP, makeDivider, dividerAt, dividerTick, nextPracticeName } from '../src/model/annotations.js';
+test('分隔線：吸附 32 分音符格，小節線上算下一小節開頭', () => {
+  const tl = buildTimeline(chart4());
+  assert.equal(DIVIDER_STEP, 6);
+  assert.deepEqual(dividerAt(tl, 7), { m: 0, t: 6 });
+  assert.deepEqual(dividerAt(tl, 191), { m: 1, t: 0 });
+  assert.deepEqual(dividerAt(tl, 99999), { m: 2, t: 192 });
+  const d = makeDivider('s', 1, 18);
+  assert.equal(d.kind, 'divider');
+  assert.equal(dividerTick(tl, d), 210);
+  assert.equal(dividerTick(tl, { m: 7, t: 0 }), null);
+});
+test('nextPracticeName 取沒用到的最小號碼', () => {
+  assert.equal(nextPracticeName([]), '練習段 1');
+  assert.equal(nextPracticeName([{ text: '練習段 1' }, { text: '練習段 3' }, { text: '別的' }]), '練習段 2');
+});

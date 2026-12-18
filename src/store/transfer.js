@@ -3,7 +3,7 @@ import { RANGE_COLORS, STATUSES } from '../model/annotations.js';
 
 const FORMAT = 'taiko-reader';
 const VERSION = 1;
-const KINDS = ['mnote', 'range', 'hands'];
+const KINDS = ['mnote', 'range', 'hands', 'divider'];
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 
 export function buildExport(chart, marks, logs) {
@@ -27,6 +27,8 @@ function markProblem(mk, measures) {
     if (!RANGE_COLORS.includes(mk.color)) return '備份檔的範圍標記顏色不正確';
     if (!STATUSES.includes(mk.status)) return '備份檔的範圍標記狀態不正確';
     if (mk.text !== undefined && typeof mk.text !== 'string') return '備份檔的範圍標記說明不正確';
+  } else if (mk.kind === 'divider') {
+    if (!isIdx(mk.m) || !isIdx(mk.t)) return '備份檔的分隔線位置不正確';
   } else if (mk.kind === 'hands') {
     if (!isObj(mk.map)) return '備份檔的手順資料格式不正確';
     if (!inMeasures(mk.m, measures)) return '備份檔的手順指到不存在的小節';

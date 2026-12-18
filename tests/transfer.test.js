@@ -134,3 +134,10 @@ test('匯入：範圍標記的拍子位置（t0/t1）可省略；有的話要合
   assert.equal(tryRange({ t0: 48 }), false);
   assert.equal(tryRange({ t0: 1.5, t1: 96 }), false);
 });
+test('匯入：分隔線位置要是非負整數', () => {
+  const { c, marks, logs } = fixture();
+  const tryDiv = (d) => { const ex = structuredClone(buildExport(c, marks, logs)); ex.marks.push({ id: 'd1', songId: c.id, kind: 'divider', ...d }); return parseImport(text(ex)).ok; };
+  assert.equal(tryDiv({ m: 0, t: 6 }), true);
+  assert.equal(tryDiv({ m: 0, t: -6 }), false);
+  assert.equal(tryDiv({ m: 0.5, t: 0 }), false);
+});
