@@ -295,7 +295,7 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
   }
 
   scroller.addEventListener('scroll', () => { schedule(); emit('scroll', { x: scroller.scrollLeft }); }, { passive: true });
-  // 直向滾輪＝橫向捲動（橫向滑動／Shift 滾輪照瀏覽器原生；Ctrl 滾輪留給縮放）
+  // 直向滾輪＝橫向捲動（橫向滑動、Shift／Ctrl 滾輪照瀏覽器原生）
   scroller.addEventListener('wheel', (e) => {
     if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
     e.preventDefault();

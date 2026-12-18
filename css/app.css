@@ -51,7 +51,7 @@ html, body { height: 100%; overflow-x: hidden; }
 .btn.primary { background: var(--acc); color: #fff; border-color: var(--acc); }
 .btn:focus-visible, .tab:focus-visible, .tab-fold:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .seg { display: flex; align-items: center; gap: 4px; }
-.zoom-lbl { min-width: 2.5em; text-align: center; font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.hs-lbl { min-width: 3.6em; text-align: center; font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .strip-host { flex: none; }
 .panel { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; border-top: 1px solid var(--line); background: var(--card); }
 .tabs { display: flex; gap: 4px; padding: 0 8px; flex: none; align-items: flex-end; }

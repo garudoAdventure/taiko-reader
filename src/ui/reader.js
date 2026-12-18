@@ -9,15 +9,28 @@ import { createSerialUndo, patchMarks } from './annotateState.js';
 import { exportErrorMessage } from './songList.js';
 import { exportSong } from '../store/transfer.js';
 
-const PPB_MIN = 16, PPB_MAX = 180, PPB_DEFAULT = 60;
+// 每拍基本寬度（HS 1）；「時間」模式再乘上各段的 HS 與這首歌自己的 HS 倍率
+const PPB = 90;
 const PREF_KEY = 'taiko.reader.panel';
+// 每首歌的 HS 倍率（存在這台裝置）：0.5～4，每次 0.1
+const HS_KEY = 'taiko.reader.hs', HS_MIN = 0.5, HS_MAX = 4, HS_STEP = 0.1;
+const clampHs = (v) => Math.round(Math.min(HS_MAX, Math.max(HS_MIN, v)) * 10) / 10;
+function loadSongHs(id) {
+  try { const v = JSON.parse(localStorage.getItem(HS_KEY) || '{}')[id]; return Number.isFinite(v) ? clampHs(v) : 1; } catch { return 1; }
+}
+function saveSongHs(id, v) {
+  try {
+    const all = JSON.parse(localStorage.getItem(HS_KEY) || '{}');
+    if (v === 1) delete all[id]; else all[id] = v;
+    localStorage.setItem(HS_KEY, JSON.stringify(all));
+  } catch { /* 無法存取 localStorage 時略過 */ }
+}
 
 function loadPref() {
   try {
     const p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
-    const ppb = Number.isFinite(p.ppb) ? Math.round(Math.min(PPB_MAX, Math.max(PPB_MIN, p.ppb))) : PPB_DEFAULT;
-    return { tab: TABS.some((t) => t.id === p.tab) ? p.tab : 'practice', collapsed: !!p.collapsed, ppb };
-  } catch { return { tab: 'practice', collapsed: false, ppb: PPB_DEFAULT }; }
+    return { tab: TABS.some((t) => t.id === p.tab) ? p.tab : 'practice', collapsed: !!p.collapsed };
+  } catch { return { tab: 'practice', collapsed: false }; }
 }
 function savePref(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch { /* 無法存取 localStorage 時略過 */ } }
 
@@ -32,7 +45,8 @@ const button = (label, cls, attrs) => el('button', `btn ${cls || ''}`.trim(), la
 
 export function mountReader(root, { repo, songId, caps = {} }) {
   const pref = loadPref();
-  const view = { mode: 'game', ppb: pref.ppb, handMode: true, judge: true }; // 手順列永遠顯示，點音符即可標 L／R
+  let songHs = loadSongHs(songId);
+  const view = { mode: 'game', ppb: PPB * songHs, handMode: true, judge: true }; // 手順列永遠顯示，點音符即可標 L／R
   let chart = null, tl = null, marks = [], logs = [], strip = null, alive = true, annotator = null, unwatch = null;
   const undo = createUndo(50);
   const serial = createSerialUndo(undo, { onError: (e) => annotator && annotator.showError(e), onSettle: () => syncUndo() });
@@ -43,11 +57,11 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   back.addEventListener('click', () => { location.hash = ''; });
   const title = el('h1', 'song-title', '載入中…');
   const bMode = button('時間', 'mode-btn');
-  const zoomGrp = el('div', 'seg', null, { role: 'group', 'aria-label': '縮放' });
-  const bOut = button('－', 'seg-btn', { 'aria-label': '縮小' });
-  const zoomLbl = el('span', 'zoom-lbl', '', { 'aria-live': 'polite' });
-  const bIn = button('＋', 'seg-btn', { 'aria-label': '放大' });
-  zoomGrp.append(bOut, zoomLbl, bIn);
+  const hsGrp = el('div', 'seg', null, { role: 'group', 'aria-label': '這首歌的 HS' });
+  const bHsDown = button('－', 'seg-btn', { 'aria-label': 'HS 減 0.1' });
+  const hsLbl = el('span', 'hs-lbl', '', { 'aria-live': 'polite' });
+  const bHsUp = button('＋', 'seg-btn', { 'aria-label': 'HS 加 0.1' });
+  hsGrp.append(bHsDown, hsLbl, bHsUp);
   const bPlay = button('▶ 播放', 'play', { disabled: '', 'aria-pressed': 'false' });
   const bDiv = button('分隔線', '', { disabled: '', 'aria-pressed': 'false', title: '點軌道插入分隔線（32 分音符），點線刪除，拖曳線移動' });
   const bPrac = button('練習段', '', { disabled: '', 'aria-pressed': 'false', title: '在軌道上拖曳選取，新增練習段' });
@@ -56,7 +70,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   // 中間的控制項放進可橫向捲動的群組：標題先縮短（省略號），再不夠就捲動；← 與 ⋯ 固定在兩端、不會被裁掉
   const mid = el('div', 'tb-mid');
-  mid.append(title, bMode, zoomGrp, bPlay, bDiv, bPrac, bUndo, bRedo);
+  mid.append(title, bMode, hsGrp, bPlay, bDiv, bPrac, bUndo, bRedo);
   bar.append(back, mid, bMore);
 
   // 「⋯」選單：匯出、編輯譜面
@@ -182,9 +196,9 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     bMode.textContent = game ? '時間' : '等寬';
     bMode.setAttribute('aria-label', game ? '長帶模式：時間比例，按下切換為等寬' : '長帶模式：等寬，按下切換為時間比例');
     bMode.title = bMode.getAttribute('aria-label');
-    zoomLbl.textContent = `${view.ppb}`;
-    bOut.disabled = view.ppb <= PPB_MIN;
-    bIn.disabled = view.ppb >= PPB_MAX;
+    hsLbl.textContent = `HS ${songHs.toFixed(1)}`;
+    bHsDown.disabled = songHs <= HS_MIN;
+    bHsUp.disabled = songHs >= HS_MAX;
     syncUndo();
   }
   function syncUndo() {
@@ -244,44 +258,22 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     syncToolbar();
   }
 
-  function setPpb(next) {
-    const ppb = Math.round(Math.min(PPB_MAX, Math.max(PPB_MIN, next)));
-    if (!strip || ppb === view.ppb) return;
+  bMode.addEventListener('click', () => setMode(view.mode === 'game' ? 'even' : 'game'));
+
+  // 這首歌的 HS 倍率：音符間距（與播放捲動速度）跟著放大縮小，判定線上的位置不變
+  function setSongHs(next) {
+    const v = clampHs(next);
+    if (!strip || v === songHs) return;
     const tick = strip.judgeTick();
-    view.ppb = ppb;
-    pref.ppb = ppb; savePref(pref);
+    songHs = v; saveSongHs(songId, v);
+    view.ppb = PPB * v;
     strip.render();
     strip.scrollToTick(tick);
     noteSet();
     syncToolbar();
   }
-
-  bMode.addEventListener('click', () => setMode(view.mode === 'game' ? 'even' : 'game'));
-  bOut.addEventListener('click', () => setPpb(view.ppb / 1.25));
-  bIn.addEventListener('click', () => setPpb(view.ppb * 1.25));
-
-  // Ctrl＋滾輪縮放
-  stripHost.addEventListener('wheel', (e) => {
-    if (!e.ctrlKey) return;
-    e.preventDefault();
-    setPpb(view.ppb * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
-  }, { passive: false });
-
-  // 雙指捏合
-  let pinch = null;
-  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-  stripHost.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) pinch = { d: dist(e.touches), ppb: view.ppb };
-  }, { passive: true });
-  stripHost.addEventListener('touchmove', (e) => {
-    if (e.touches.length !== 2 || !pinch) return;
-    if (e.cancelable) e.preventDefault();
-    const d = dist(e.touches);
-    if (pinch.d > 0 && d > 0) setPpb(pinch.ppb * (d / pinch.d));
-  }, { passive: false });
-  const endPinch = (e) => { if (e.touches.length < 2) pinch = null; };
-  stripHost.addEventListener('touchend', endPinch, { passive: true });
-  stripHost.addEventListener('touchcancel', endPinch, { passive: true });
+  bHsDown.addEventListener('click', () => setSongHs(songHs - HS_STEP));
+  bHsUp.addEventListener('click', () => setSongHs(songHs + HS_STEP));
 
   // 工具模式：分隔線／練習段（同時只開一種；Esc 或再按一次離開）
   function setTool(t) {
