@@ -1,6 +1,5 @@
-import { buildTimeline, xAt, measureAtTick } from '../model/timing.js';
-import { createStrip, JUDGE_AT } from './strip.js';
-import { STRIP } from './geometry.js';
+import { buildTimeline, measureAtTick } from '../model/timing.js';
+import { createStrip } from './strip.js';
 import { createPlayback } from './playback.js';
 import { renderPanel, TABS } from './panels.js';
 import { makeLog, isRetractable, RETRACT_MS } from '../model/annotations.js';
@@ -193,7 +192,6 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   bRedo.addEventListener('click', () => serial.redo());
   bHands.addEventListener('click', () => { if (!strip) return; view.handMode = !view.handMode; strip.render(); syncToolbar(); });
 
-  const visibleWidth = () => stripHost.querySelector('.strip-scroll')?.clientWidth || 0;
   // scrollLeft 會被瀏覽器對齊到裝置像素，判定線可能落在小節起點下方一點點，加 epsilon 修正
   const JUDGE_EPS = 0.5;
   const judgeMeasure = () => measureAtTick(tl, strip.judgeTick() + JUDGE_EPS);
@@ -201,7 +199,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   // 記下程式最後一次設定的捲動位置：之後的 scroll 事件若差超過 1px，就是使用者自己捲的
   let lastSetX = 0;
   const noteSet = () => { lastSetX = strip.getScrollX(); };
-  const scrollToTick = (tick) => { strip.setScrollX(xAt(tl, tick, view.mode, view.ppb) + STRIP.pad - JUDGE_AT * visibleWidth()); noteSet(); };
+  const scrollToTick = (tick) => { strip.scrollToTick(tick); noteSet(); };
 
   // 播放：每個影格由時鐘換算 tick，再把該 tick 對到判定線
   let lastNumberTap = null;
@@ -250,7 +248,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     const tick = strip.judgeTick();
     view.ppb = ppb;
     strip.render();
-    strip.setScrollX(xAt(tl, tick, view.mode, ppb) + STRIP.pad - JUDGE_AT * visibleWidth());
+    strip.scrollToTick(tick);
     noteSet();
     syncToolbar();
   }
@@ -356,7 +354,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
 
   const api = {
     strip: null, view,
-    destroy() { alive = false; pracTimers.forEach(clearTimeout); playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
+    destroy() { alive = false; pracTimers.forEach(clearTimeout); playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); if (strip) strip.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
   };
   return api;
 }

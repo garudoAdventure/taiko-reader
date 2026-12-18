@@ -65,3 +65,27 @@ test('沒有 roundRect 時走備援路徑', () => {
   assert.doesNotThrow(() => drawRange(ctx, { chart: seed, tl, marks: [{ kind: 'mnote', m: 0, text: 'x' }], view: { mode: 'game', ppb: 40 }, m0: 30, m1: 45, originX: 0 }));
   assert.ok(ctx.calls.includes('arcTo') && !ctx.calls.includes('roundRect'));
 });
+
+test('I2：tick 0 與譜面結尾都能放在判定線下', async () => {
+  const { stripLead, stripContentWidth, JUDGE_AT } = await import('../src/ui/strip.js');
+  const { xAt } = await import('../src/model/timing.js');
+  const { hitTest } = await import('../src/ui/geometry.js');
+  const tl = buildTimeline(seed);
+  for (const W of [320, 700, 844, 1280]) {
+    const lead = stripLead(W), totalX = xAt(tl, tl.totalTicks, 'game', 40), width = stripContentWidth(W, totalX);
+    const judgeX = JUDGE_AT * W;
+    // scrollLeft = 內容座標 − 判定線位置；tick 0 的內容座標 = lead
+    const scrollAt = (x) => lead + x - Math.round(judgeX);
+    assert.equal(scrollAt(0), 0, 'tick 0 對到判定線時 scrollLeft 不能為負');
+    const endScroll = scrollAt(totalX);
+    assert.ok(endScroll >= 0 && endScroll <= width - W, `結尾可對到判定線 W=${W}`);
+    assert.equal(width - W, endScroll, '可捲動範圍剛好到結尾');
+  }
+  // hitTest 以「內容座標 − lead」換成時間軸座標後仍能點到音符
+  const W = 700, lead = stripLead(W);
+  const m = seed.measures.findIndex((me) => me.notes.length), note = seed.measures[m].notes[0];
+  const x = xAt(tl, tl.measureTick0[m] + note.t, 'game', 40), scroll = 123;
+  const px = lead + x - scroll;
+  const hit = hitTest(seed, tl, px + scroll - lead, 50, 'game', 40);
+  assert.deepEqual([hit.kind, hit.m, hit.t], ['note', m, note.t]);
+});

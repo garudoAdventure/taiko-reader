@@ -11,6 +11,11 @@ const STATUS_LABEL = { todo: '待練', doing: '練習中', done: '已熟練' };
 const isBig = (type) => type === 'D' || type === 'K';
 const laneMid = (STRIP.lane[0] + STRIP.lane[1]) / 2;
 export const JUDGE_AT = 0.25; // 判定線位置（可視寬度比例）
+
+// 長帶內容座標＝前導空白＋時間軸座標：前導 JUDGE_AT×W、尾端 (1−JUDGE_AT)×W，
+// 讓 tick 0 與譜面結尾都能對到判定線。這是繪製、點擊、判定 tick、捲動共用的唯一來源
+export function stripLead(W) { return Math.round(JUDGE_AT * W); }
+export function stripContentWidth(W, timeWidth) { return stripLead(W) + timeWidth + (W - stripLead(W)); }
 const FONT = 'system-ui, "Noto Sans TC", sans-serif';
 
 export function readColors(el) {
@@ -182,12 +187,15 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
   let raf = 0, cssW = 0;
 
   const state = () => ({ chart: getChart(), tl: getTimeline(), marks: getMarks() || [], view: { ...getView(), colors } });
-  const totalWidth = ({ tl, view }) => (tl && tl.segs.length ? xAt(tl, tl.totalTicks, view.mode, view.ppb) : 0) + STRIP.pad * 2;
+  const viewW = () => Math.max(1, Math.floor(scroller.clientWidth));
+  const lead = () => stripLead(viewW());
+  const totalWidth = ({ tl, view }) => stripContentWidth(viewW(), tl && tl.segs.length ? xAt(tl, tl.totalTicks, view.mode, view.ppb) : 0);
 
   function resize() {
     const w = Math.max(1, Math.floor(scroller.clientWidth)), dpr = window.devicePixelRatio || 1;
     if (w === cssW && canvas.width === Math.round(w * dpr)) return;
     cssW = w;
+    spacer.style.width = `${totalWidth(state())}px`;
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(STRIP.height * dpr);
     canvas.style.width = `${w}px`; canvas.style.height = `${STRIP.height}px`;
   }
@@ -199,9 +207,9 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = colors.bg; ctx.fillRect(0, 0, cssW, STRIP.height);
     if (!s.chart || !s.tl || !s.chart.measures.length || !(s.view.ppb > 0)) return;
-    const sx = scroller.scrollLeft;
-    const { m0, m1 } = visibleMeasures(s.tl, sx - STRIP.pad, cssW, s.view.mode, s.view.ppb);
-    drawRange(ctx, { chart: s.chart, tl: s.tl, marks: s.marks, view: s.view, m0: Math.max(0, m0 - 1), m1: m1 + 1, originX: STRIP.pad - sx, height: STRIP.height });
+    const sx = scroller.scrollLeft, ld = stripLead(cssW);
+    const { m0, m1 } = visibleMeasures(s.tl, sx - ld, cssW, s.view.mode, s.view.ppb);
+    drawRange(ctx, { chart: s.chart, tl: s.tl, marks: s.marks, view: s.view, m0: Math.max(0, m0 - 1), m1: m1 + 1, originX: ld - sx, height: STRIP.height });
     if (s.view.judge) {
       const jx = Math.round(cssW * JUDGE_AT) + 0.5;
       ctx.strokeStyle = colors.acc; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
@@ -217,14 +225,15 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
   }
 
   scroller.addEventListener('scroll', () => { schedule(); emit('scroll', { x: scroller.scrollLeft }); }, { passive: true });
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => schedule()).observe(scroller);
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => schedule()) : null;
+  if (ro) ro.observe(scroller);
 
   // 指標：點擊、長按、小節號碼列拖曳
   const local = (e) => { const r = canvas.getBoundingClientRect(); return { px: e.clientX - r.left, py: e.clientY - r.top }; };
   const hitAt = (px, py) => {
     const s = state();
     if (!s.chart || !s.tl || !(s.view.ppb > 0)) return null;
-    return hitTest(s.chart, s.tl, px + scroller.scrollLeft - STRIP.pad, py, s.view.mode, s.view.ppb);
+    return hitTest(s.chart, s.tl, px + scroller.scrollLeft - lead(), py, s.view.mode, s.view.ppb);
   };
   let down = null;
   const clearDown = () => { if (down) clearTimeout(down.timer); down = null; };
@@ -254,19 +263,31 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
 
   const api = {
     render,
+    // 把時間軸上的 tick 放到可視寬度 align 的位置（預設判定線）
+    scrollToTick(tick, align = JUDGE_AT) {
+      const s = state();
+      if (!s.tl) return;
+      api.setScrollX(xAt(s.tl, tick, s.view.mode, s.view.ppb) + lead() - align * viewW());
+    },
     scrollToMeasure(m, align = JUDGE_AT) {
       const s = state();
       if (!s.tl || !s.tl.measureTick0.length) return;
       const mm = Math.min(Math.max(m, 0), s.tl.measureTick0.length - 1);
-      api.setScrollX(xAt(s.tl, s.tl.measureTick0[mm], s.view.mode, s.view.ppb) + STRIP.pad - align * cssW);
+      api.scrollToTick(s.tl.measureTick0[mm], align);
     },
     judgeTick() {
       const s = state();
       if (!s.tl) return 0;
-      return tickAtX(s.tl, scroller.scrollLeft - STRIP.pad + (cssW || scroller.clientWidth) * JUDGE_AT, s.view.mode, s.view.ppb);
+      return tickAtX(s.tl, scroller.scrollLeft - lead() + viewW() * JUDGE_AT, s.view.mode, s.view.ppb);
     },
     setScrollX(x) { scroller.scrollLeft = Math.max(0, x); schedule(); },
     getScrollX: () => scroller.scrollLeft,
+    destroy() {
+      if (ro) ro.disconnect();
+      clearDown();
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      for (const k of Object.keys(listeners)) listeners[k] = [];
+    },
     on(event, cb) { (listeners[event] ||= []).push(cb); return () => { listeners[event] = listeners[event].filter((f) => f !== cb); }; },
   };
   return api;
