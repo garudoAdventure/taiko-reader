@@ -1,11 +1,15 @@
 import { createRepo, memoryBackend, claudeBackend } from './store/repo.js';
+import { idbBackend, localAssets, localDownloads } from './store/local.js';
 import { mountReader } from './ui/reader.js';
 import { mountImporter } from './ui/importer.js';
 import { closeAllDialogs } from './ui/dialog.js';
 import { mountSongList, parseRoute, withTimeout, shouldReroute } from './ui/songList.js';
 
 const app = document.getElementById('app');
-const DEV = typeof window.claude === 'undefined';
+// 三種執行環境：claude.ai artifact（window.claude）、獨立 App（存在本機）、開發模式（網址加 ?dev，記憶體＋種子譜面）
+const IN_CLAUDE = typeof window.claude !== 'undefined';
+const DEV = !IN_CLAUDE && new URLSearchParams(location.search).has('dev');
+const STANDALONE = !IN_CLAUDE && !DEV;
 
 // 共用狀態：能力還沒到之前 repo 是 null，畫面先以清單框架出現
 const ctx = { repo: null, state: 'loading', caps: { db: null, user: null, assets: null, sample: null, downloads: null, uid: null } };
@@ -75,6 +79,21 @@ async function boot() {
     }
     ctx.repo = repo; ctx.state = 'ready';
     window.__app = { ctx, changed };
+    changed();
+    return;
+  }
+  if (STANDALONE) {
+    // 獨立 App：資料存在這台裝置；沒有 Claude 可讀 HS／BPM（改手動填寫）
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    let backend;
+    try { backend = await idbBackend(); } catch (e) {
+      ctx.state = 'failed'; ctx.detail = `無法開啟本機資料庫：${e && e.message ? e.message : e}`; changed(); return;
+    }
+    ctx.caps.assets = localAssets(backend);
+    ctx.caps.downloads = localDownloads();
+    ctx.repo = createRepo(backend);
+    ctx.state = 'ready';
     changed();
     return;
   }

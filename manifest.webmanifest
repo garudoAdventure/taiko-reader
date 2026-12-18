@@ -1,0 +1,17 @@
+{
+  "name": "太鼓譜面閱讀器",
+  "short_name": "太鼓譜面",
+  "description": "匯入譜面圖片，變成可捲動播放的長條譜面，並加上筆記、手順與練習段。",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f2ee",
+  "theme_color": "#d8352a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

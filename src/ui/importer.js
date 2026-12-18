@@ -490,7 +490,7 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
         location.hash = `#song-${savedId}`;
       } catch (e) {
         if (!alive) return;
-        saveMsg.textContent = `無法儲存：${e && e.message ? e.message : e}（可能需要登入 claude.ai 才能存檔）`;
+        saveMsg.textContent = `無法儲存：${e && e.message ? e.message : e}${typeof window.claude !== 'undefined' ? '（可能需要登入 claude.ai 才能存檔）' : ''}`;
         saveMsg.hidden = false;
         done.textContent = '完成';
         refreshStatus();
@@ -515,7 +515,11 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
       if (!c) { setBody(el('p', 'imp-error', '找不到這首歌', { role: 'alert' })); return; }
       draft = structuredClone(c); draft.flags ||= {}; draft.events ||= [];
       // 原圖：找得到就載入並還原框；任何一步失敗就退回只顯示辨識結果
-      const url = sourceImageUrl(draft.source), restored = boxesFromSource(draft.source, draft.measures.length);
+      let url = null;
+      if (caps.assets && caps.assets.resolve) { try { url = await caps.assets.resolve(draft.source); } catch { url = null; } }
+      if (!alive) return;
+      url ||= sourceImageUrl(draft.source);
+      const restored = boxesFromSource(draft.source, draft.measures.length);
       if (url && restored) {
         setBody(el('p', 'imp-status', '載入原圖…', { role: 'status' }));
         try { sourceCanvas = await withTimeout(loadImageCanvas(url), 15000); boxes = restored; } catch { sourceCanvas = null; boxes = null; }
