@@ -1,7 +1,13 @@
 import { TPB, snapTick } from '../model/chart.js';
 import { measureAtTick, tickAtX, xAt, absTick } from '../model/timing.js';
 
-export const STRIP = { height: 116, numberRow: [0, 24], lane: [28, 76], handRow: [80, 96], noteR: 9, bigR: 13, pad: 16 };
+export const STRIP = { height: 116, numberRow: [0, 18], lane: [20, 92], handRow: [96, 112], noteR: 14, bigR: 20, pad: 16 };
+
+// 長條實際高度：只有手順模式或有範圍標記時才留底下那一列
+export const STRIP_COMPACT = 98;
+export function stripHeight(handMode, hasRanges) {
+  return handMode || hasRanges ? STRIP.height : STRIP_COMPACT;
+}
 
 const MIN_HIT = 22;
 

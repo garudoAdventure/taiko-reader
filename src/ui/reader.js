@@ -9,7 +9,7 @@ import { createSerialUndo, patchMarks } from './annotateState.js';
 import { exportErrorMessage } from './songList.js';
 import { exportSong } from '../store/transfer.js';
 
-const PPB_MIN = 12, PPB_MAX = 120, PPB_DEFAULT = 40;
+const PPB_MIN = 16, PPB_MAX = 180, PPB_DEFAULT = 60;
 const PREF_KEY = 'taiko.reader.panel';
 
 function loadPref() {

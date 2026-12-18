@@ -1,6 +1,6 @@
 import { TPB } from '../model/chart.js';
 import { absTick, tickAtX, xAt } from '../model/timing.js';
-import { STRIP, hitTest, visibleMeasures } from './geometry.js';
+import { STRIP, stripHeight, hitTest, visibleMeasures } from './geometry.js';
 
 const DEFAULT_COLORS = {
   bg: '#cfcfcf', lane: '#5d5d5d', lane2: '#4a4a4a', don: '#e8432f', ka: '#3fb6d6',
@@ -105,7 +105,7 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
     if (e.bpm) label += `BPM ${e.bpm}`;
     if (typeof e.hs === 'number') label += `${label ? ' ' : ''}HS ${e.hs}`;
     if (!label) continue;
-    ctx.fillStyle = c.acc; ctx.fillText(label, ex + 4, 20);
+    ctx.fillStyle = c.acc; ctx.fillText(label, ex + ((e.t || 0) === 0 ? 44 : 4), 9);
   }
 
   // 連打／大連打／氣球
@@ -184,20 +184,22 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
   const listeners = {};
   const emit = (ev, data) => (listeners[ev] || []).forEach((cb) => cb(data));
   let colors = readColors(document.documentElement);
-  let raf = 0, cssW = 0;
+  let raf = 0, cssW = 0, cssH = 0;
 
   const state = () => ({ chart: getChart(), tl: getTimeline(), marks: getMarks() || [], view: { ...getView(), colors } });
   const viewW = () => Math.max(1, Math.floor(scroller.clientWidth));
+  const curHeight = () => stripHeight(!!(getView() || {}).handMode, (getMarks() || []).some((k) => k.kind === 'range'));
   const lead = () => stripLead(viewW());
   const totalWidth = ({ tl, view }) => stripContentWidth(viewW(), tl && tl.segs.length ? xAt(tl, tl.totalTicks, view.mode, view.ppb) : 0);
 
   function resize() {
     const w = Math.max(1, Math.floor(scroller.clientWidth)), dpr = window.devicePixelRatio || 1;
-    if (w === cssW && canvas.width === Math.round(w * dpr)) return;
-    cssW = w;
+    const h = curHeight();
+    if (w === cssW && h === cssH && canvas.width === Math.round(w * dpr)) return;
+    cssW = w; cssH = h;
     spacer.style.width = `${totalWidth(state())}px`;
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(STRIP.height * dpr);
-    canvas.style.width = `${w}px`; canvas.style.height = `${STRIP.height}px`;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
   }
 
   function paint() {
@@ -205,15 +207,15 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     resize();
     const s = state(), dpr = window.devicePixelRatio || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = colors.bg; ctx.fillRect(0, 0, cssW, STRIP.height);
+    ctx.fillStyle = colors.bg; ctx.fillRect(0, 0, cssW, cssH);
     if (!s.chart || !s.tl || !s.chart.measures.length || !(s.view.ppb > 0)) return;
     const sx = scroller.scrollLeft, ld = stripLead(cssW);
     const { m0, m1 } = visibleMeasures(s.tl, sx - ld, cssW, s.view.mode, s.view.ppb);
-    drawRange(ctx, { chart: s.chart, tl: s.tl, marks: s.marks, view: s.view, m0: Math.max(0, m0 - 1), m1: m1 + 1, originX: ld - sx, height: STRIP.height });
+    drawRange(ctx, { chart: s.chart, tl: s.tl, marks: s.marks, view: s.view, m0: Math.max(0, m0 - 1), m1: m1 + 1, originX: ld - sx, height: cssH });
     if (s.view.judge) {
       const jx = Math.round(cssW * JUDGE_AT) + 0.5;
       ctx.strokeStyle = colors.acc; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
-      ctx.beginPath(); ctx.moveTo(jx, 0); ctx.lineTo(jx, STRIP.height); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(jx, 0); ctx.lineTo(jx, cssH); ctx.stroke(); ctx.setLineDash([]);
     }
   }
   const schedule = () => { if (!raf) raf = requestAnimationFrame(paint); };

@@ -11,7 +11,7 @@ import { openDialog } from './dialog.js';
 import { withTimeout } from './songList.js';
 
 const PER_ROW = 4;
-const PPB = 40;
+const PPB = 60;
 const CROP_PAD_TOP = 36;
 const CROP_PAD_BOTTOM = 14;
 const FLAG_LABEL = { overlap: '音符重疊', offgrid: '偏離格線', label: '文字讀取不一致', nobpm: '缺 BPM' };
