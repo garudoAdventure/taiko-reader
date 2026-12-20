@@ -230,7 +230,11 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     canvas.style.width = `${pw}px`; canvas.style.height = `${ph}px`;
   }
 
+  // 每次繪製完（含無譜面提前結束）都發一次 paint 事件，給總覽列重畫紅框
   function paint() {
+    try { drawStrip(); } finally { emit('paint'); }
+  }
+  function drawStrip() {
     raf = 0;
     resize();
     const s = state(), dpr = window.devicePixelRatio || 1;
@@ -436,6 +440,13 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     setGhost(p) { ghost = p ? { ...p } : null; schedule(); },
     setScrollX(x) { scroller.scrollLeft = Math.max(0, x); schedule(); },
     getScrollX: () => scroller.scrollLeft,
+    // 可視範圍（時間軸 px，不含判定線留白）：left＝畫面左緣、width＝可視寬、total＝譜面總長
+    getWindow() {
+      const s = state();
+      const total = s.tl && s.tl.segs.length ? xAt(s.tl, s.tl.totalTicks, s.view.mode, s.view.ppb) : 0;
+      return { left: s.tl ? sl() - lead() : 0, width: viewW(), total };
+    },
+    setWindowLeft(px) { api.setScrollX((px + lead()) * zoom()); },
     destroy() {
       if (ro) ro.disconnect();
       clearDown();

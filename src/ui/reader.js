@@ -1,5 +1,6 @@
 import { buildTimeline, measureAtTick } from '../model/timing.js';
 import { createStrip } from './strip.js';
+import { createOverview } from './overview.js';
 import { createPlayback } from './playback.js';
 import { renderPanel, TABS } from './panels.js';
 import { makeLog, isRetractable, RETRACT_MS } from '../model/annotations.js';
@@ -33,8 +34,8 @@ function loadPref() {
   try {
     const p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
     const scale = Number.isFinite(p.scale) ? clampScale(p.scale) : 1;
-    return { tab: TABS.some((t) => t.id === p.tab) ? p.tab : 'practice', collapsed: !!p.collapsed, scale };
-  } catch { return { tab: 'practice', collapsed: false, scale: 1 }; }
+    return { tab: TABS.some((t) => t.id === p.tab) ? p.tab : 'practice', collapsed: !!p.collapsed, scale, overviewFolded: !!p.overviewFolded };
+  } catch { return { tab: 'practice', collapsed: false, scale: 1, overviewFolded: false }; }
 }
 function savePref(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch { /* 無法存取 localStorage 時略過 */ } }
 
@@ -51,7 +52,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const pref = loadPref();
   let songHs = loadSongHs(songId);
   const view = { mode: 'game', ppb: PPB * songHs, scale: pref.scale, handMode: true, judge: true }; // 手順列永遠顯示，點音符即可標 L／R
-  let chart = null, tl = null, marks = [], logs = [], strip = null, alive = true, annotator = null, unwatch = null;
+  let chart = null, tl = null, marks = [], logs = [], strip = null, alive = true, annotator = null, unwatch = null, overview = null;
   const undo = createUndo(50);
   const serial = createSerialUndo(undo, { onError: (e) => annotator && annotator.showError(e), onSettle: () => syncUndo() });
 
@@ -121,6 +122,18 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   });
 
   const noticeHost = el('div', 'notice-host');
+  const overviewHost = el('div', 'overview-host');
+  // 總覽右端的收起／展開按鈕；收起後只剩一條細列，狀態記在偏好裡
+  const bOvFold = el('button', 'overview-fold', '', { type: 'button' });
+  const syncOverviewFold = () => {
+    overviewHost.classList.toggle('folded', pref.overviewFolded);
+    bOvFold.textContent = pref.overviewFolded ? '▾ 總覽' : '▴';
+    bOvFold.setAttribute('aria-label', pref.overviewFolded ? '展開整首總覽' : '收起整首總覽');
+    bOvFold.setAttribute('aria-expanded', String(!pref.overviewFolded));
+  };
+  bOvFold.addEventListener('click', () => { pref.overviewFolded = !pref.overviewFolded; savePref(pref); syncOverviewFold(); });
+  overviewHost.append(bOvFold);
+  syncOverviewFold();
   const stripHost = el('div', 'strip-host');
   const panel = el('section', 'panel');
   const tabRow = el('div', 'tabs', null, { role: 'tablist' });
@@ -135,7 +148,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   tabRow.append(bFold);
   const body = el('div', 'panel-body', null, { role: 'tabpanel' });
   panel.append(tabRow, body);
-  wrap.append(bar, stripHost, noticeHost, panel);
+  wrap.append(bar, overviewHost, stripHost, noticeHost, panel);
   root.replaceChildren(wrap);
 
   // 練習段分頁的畫面狀態（篩選、展開、剛記錄／可撤銷）
@@ -362,6 +375,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       title.textContent = [chart.title, chart.course && `${chart.course}${chart.level ? `★${chart.level}` : ''}`].filter(Boolean).join('　');
       title.title = title.textContent;
       strip = createStrip(stripHost, { getChart: () => chart, getTimeline: () => tl, getMarks: () => marks, getView: () => view });
+      overview = createOverview(overviewHost, { strip, getChart: () => chart, getTimeline: () => tl, getMarks: () => marks, getView: () => view, onPress: stopPlay });
       // 播放中點小節號碼不記錄（避免之後暫停再播放跳回去）；只有暫停狀態下的點擊才當作起點
       annotator = createAnnotator({
         repo, songId, strip, undo, host: noticeHost, getView: () => view, getChart: () => chart, getTimeline: () => tl,
@@ -402,7 +416,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
 
   const api = {
     strip: null, view,
-    destroy() { alive = false; document.removeEventListener('keydown', onToolKey); pracTimers.forEach(clearTimeout); playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); if (strip) strip.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
+    destroy() { alive = false; document.removeEventListener('keydown', onToolKey); pracTimers.forEach(clearTimeout); playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); if (overview) overview.destroy(); if (strip) strip.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
   };
   return api;
 }

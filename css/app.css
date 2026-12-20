@@ -53,6 +53,12 @@ html, body { height: 100%; overflow-x: hidden; }
 .seg { display: flex; align-items: center; gap: 4px; }
 .hs-lbl { min-width: 3.6em; text-align: center; font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .strip-host { flex: none; }
+.overview-host { flex: none; display: flex; align-items: stretch; background: #cfcfcf; }
+.overview-canvas { display: block; flex: 1 1 0; min-width: 0; touch-action: none; cursor: pointer; }
+.overview-fold { flex: none; min-width: 36px; padding: 0 8px; border: 0; background: transparent; color: #1b1b1d; font: inherit; font-size: 13px; cursor: pointer; }
+.overview-fold:hover { background: rgb(0 0 0 / .08); }
+.overview-host.folded .overview-canvas { display: none; }
+.overview-host.folded .overview-fold { margin-left: auto; min-height: 24px; font-size: 12px; }
 .panel { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; border-top: 1px solid var(--line); background: var(--card); }
 .tabs { display: flex; gap: 4px; padding: 0 8px; flex: none; align-items: flex-end; }
 .tab { min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; background: transparent; color: var(--mute); font: inherit; font-size: 14px; border-radius: 8px 8px 0 0; cursor: pointer; }
