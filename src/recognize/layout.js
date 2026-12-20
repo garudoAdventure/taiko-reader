@@ -12,15 +12,34 @@ const px = (img, x, y) => {
 const isBlack = (d, i) => d[i] < 24 && d[i + 1] < 24 && d[i + 2] < 24;
 const isBarPx = (img, x, y) => { const [r, g, b] = px(img, x, y); return classify(r, g, b) === 'bar'; };
 
-// 軌道有 2px 黑色外框，上下各一條；以「黑色佔整列寬度三成以上」的列找出。
+// 軌道有 2px 黑色外框，上下各一條；以「有一段夠長的連續黑色橫線」的列找出。
+// 不能用整列黑色比例：只有一兩個小節的短行（例如只放一條連打的那行）黑線不到圖寬三成。
+const MIN_BORDER = 64;
+function whiteBeside(img, y, xa, xb) {
+  for (const dy of [2, -2]) {
+    const yy = y + dy;
+    if (yy < 0 || yy >= img.height) continue;
+    let n = 0;
+    for (let x = xa; x < xb; x++) if (isBarPx(img, x, yy)) n++;
+    if (n >= (xb - xa) * 0.7) return true;
+  }
+  return false;
+}
 export function findRows(img) {
   const { width, height, data } = img;
   const runs = [];
   let start = -1;
   for (let y = 0; y < height; y++) {
-    let n = 0;
-    for (let x = 0; x < width; x++) if (isBlack(data, (y * width + x) * 4)) n++;
-    const black = n >= width * 0.3;
+    // 外框會被 2px 寬的小節線、拍線切斷，所以容許 ≤ 2px 的缺口。
+    let s = -1, last = -9, best = 0, bs = 0;
+    for (let x = 0; x < width; x++) {
+      if (!isBlack(data, (y * width + x) * 4)) continue;
+      if (x - last > 3) s = x;
+      last = x;
+      if (x - s + 1 > best) { best = x - s + 1; bs = s; }
+    }
+    // 外框內側緊貼 2px 白邊；用來排除標題列的星星這類黑色圖案。
+    const black = best >= Math.min(MIN_BORDER, width * 0.5) && whiteBeside(img, y, bs, bs + best);
     if (black && start < 0) start = y;
     else if (!black && start >= 0) { runs.push([start, y - 1]); start = -1; }
   }
@@ -38,15 +57,21 @@ export function findRows(img) {
   return ok;
 }
 
-// 在軌道內找「幾乎整條高度都是白色」的欄 → 小節線中心 x。
+// 小節線是白色直線，從軌道上方的小節號碼一路畫穿軌道。符合以下任一即視為小節線：
+//   軌道內幾乎整條高度都是白色；或軌道正上方那一段（號碼旁）整段是白色。
+// 後者是為了小節線剛好被音符蓋住的情況（音符落在小節開頭很常見）。
+// 軌道上方的深灰直線是 HS／BPM 變化標記，不是小節線。
 function barlineCenters(img, row) {
   const ya = row.laneY0 + 6, yb = row.laneY1 - 6;
   const need = (yb - ya + 1) * 0.6;
+  const ua = Math.max(0, row.laneY0 - 14), ub = row.laneY0 - 3;
   const hit = [];
   for (let x = 0; x < img.width; x++) {
     let n = 0;
     for (let y = ya; y <= yb; y++) if (isBarPx(img, x, y)) n++;
-    hit.push(n >= need);
+    let up = ub >= ua;
+    for (let y = ua; up && y <= ub; y++) if (!isBarPx(img, x, y)) up = false;
+    hit.push(n >= need || up);
   }
   const centers = [];
   for (let x = 0; x < img.width; x++) {
@@ -81,15 +106,12 @@ function mode(vals) {
 }
 
 // 每個小節框由相鄰的小節線中心組成（寬度可不同，如 3/4、7/8）；
-// 行首尾取軌道範圍扣掉左右留白；被音符蓋住的小節線只在間距 ≥ 1.5 個標準小節寬時才用標準寬補上。
+// 行首尾取軌道範圍扣掉左右留白。小節線被音符蓋住時靠軌道上方那段判定（見 barlineCenters），
+// 不再用「標準小節寬」去切寬的小節：HS／拍號變化時小節本來就可能比較寬。
 export function findMeasures(img, rows) {
   const per = rows.map((r) => barlineCenters(img, r));
   const exts = rows.map((r) => laneExtent(img, r));
-  let w = null;
-  { const diffs = [];
-    for (const c of per) for (let i = 1; i < c.length; i++) if (c[i] - c[i - 1] >= 30) diffs.push(c[i] - c[i - 1]);
-    if (!diffs.length) throw new RecognizeError('找不到小節線');
-    w = mode(diffs); }
+  if (!per.some((c) => c.length)) throw new RecognizeError('找不到小節線');
   const gaps = [];
   per.forEach((c, i) => {
     const e = exts[i]; if (!e) return;
@@ -109,13 +131,7 @@ export function findMeasures(img, rows) {
     edges.push(last);
     for (let i = 0; i + 1 < edges.length; i++) {
       if (edges[i + 1] - edges[i] < 8) continue;
-      const cnt = Math.max(1, Math.round((edges[i + 1] - edges[i]) / w));
-      const fill = (edges[i + 1] - edges[i]) >= 1.5 * w ? cnt : 1;
-      for (let k = 0; k < fill; k++) {
-        const x0 = edges[i] + ((edges[i + 1] - edges[i]) * k) / fill;
-        const x1 = edges[i] + ((edges[i + 1] - edges[i]) * (k + 1)) / fill;
-        out.push({ row: ri, x0, x1, y0: row.laneY0, y1: row.laneY1 });
-      }
+      out.push({ row: ri, x0: edges[i], x1: edges[i + 1], y0: row.laneY0, y1: row.laneY1 });
     }
   });
   if (!out.length) throw new RecognizeError('找不到小節');
