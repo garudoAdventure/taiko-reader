@@ -127,7 +127,15 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
     }
   }
 
-  // 分隔線（筆記用）：黑色虛線，畫在音符底下，長度與灰色軌道相同
+  // 音符：大音符先畫；同一種大小由後往前畫，讓前面的音符在上面
+  for (const big of [true, false]) {
+    for (let m = b; m >= a; m--) {
+      const notes = chart.measures[m].notes;
+      for (let i = notes.length - 1; i >= 0; i--) if (isBig(notes[i].type) === big) drawNote(ctx, X(m, notes[i].t), notes[i].type, c);
+    }
+  }
+
+  // 分隔線（筆記用）：黑色虛線，蓋在音符上面，長度與灰色軌道相同
   ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
   for (const k of marks) {
     if (k.kind !== 'divider' || !(k.m >= a && k.m <= b)) continue;
@@ -137,14 +145,6 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
     ctx.beginPath(); ctx.moveTo(dx, ly0); ctx.lineTo(dx, ly1); ctx.stroke();
   }
   ctx.setLineDash([]);
-
-  // 音符：大音符先畫；同一種大小由後往前畫，讓前面的音符在上面
-  for (const big of [true, false]) {
-    for (let m = b; m >= a; m--) {
-      const notes = chart.measures[m].notes;
-      for (let i = notes.length - 1; i >= 0; i--) if (isBig(notes[i].type) === big) drawNote(ctx, X(m, notes[i].t), notes[i].type, c);
-    }
-  }
 
   // 手順
   ctx.font = `700 11px ${FONT}`; ctx.textAlign = 'center';
