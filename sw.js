@@ -1,12 +1,12 @@
 // 離線用：先拿網路上的最新版，沒網路時用快取（只處理同源 GET）
-const CACHE = 'taiko-reader-v2';
+const CACHE = 'taiko-reader-v3';
 // Firebase SDK（有版本號，不會變）：快取優先，離線也能開啟同步功能
 const SDK = 'https://www.gstatic.com/firebasejs/';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'icons/icon-192.png', 'icons/icon-512.png',
   'src/main.js',
   'src/model/annotations.js', 'src/model/chart.js', 'src/model/stats.js', 'src/model/timing.js', 'src/model/undo.js',
-  'src/recognize/index.js', 'src/recognize/layout.js', 'src/recognize/notes.js', 'src/recognize/ocr.js',
+  'src/recognize/index.js', 'src/recognize/layout.js', 'src/recognize/notes.js', 
   'src/recognize/palette.js', 'src/recognize/quantize.js',
   'src/store/cloud.js', 'src/store/firebase-config.js', 'src/store/local.js', 'src/store/repo.js', 'src/store/transfer.js',
   'src/ui/annotate.js', 'src/ui/annotateState.js', 'src/ui/dialog.js', 'src/ui/geometry.js', 'src/ui/importer.js',

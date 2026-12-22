@@ -61,7 +61,8 @@ test('measureAtX：依 x 找小節，超出範圍取最近的', () => {
   assert.equal(measureAtX([], 5), null);
 });
 
-import { boxesFromSource, sourceImageUrl, createAutosaver } from '../src/ui/importer.js';
+import { boxesFromSource, withStartEvent, createAutosaver } from '../src/ui/importer.js';
+import { createChart, validateChart } from '../src/model/chart.js';
 
 test('I3 boxesFromSource：還原 box 與列號；格式不對或數量不符回傳 null', () => {
   const src = { boxes: [[0, 10, 100, 60, 0], [100, 10, 200, 60, 0], [0, 210, 100, 260, 1]] };
@@ -79,15 +80,15 @@ test('I3 boxesFromSource：還原 box 與列號；格式不對或數量不符回
   assert.equal(boxesFromSource({ boxes: [] }, 0), null);
 });
 
-test('I3 sourceImageUrl：同源網址優先，否則用 assetId；外部網址不載入', () => {
-  const o = 'https://app.example';
-  assert.equal(sourceImageUrl({ assetUrl: '/samples/a.png', assetId: 'x1' }, o), '/samples/a.png');
-  assert.equal(sourceImageUrl({ assetUrl: 'https://app.example/_blob/x1' }, o), 'https://app.example/_blob/x1');
-  assert.equal(sourceImageUrl({ assetUrl: 'https://evil.test/a.png', assetId: 'x1' }, o), '/_blob/x1');
-  assert.equal(sourceImageUrl({ assetUrl: '//evil.test/a.png' }, o), null);
-  assert.equal(sourceImageUrl({ assetId: 'a/../b' }, o), null);
-  assert.equal(sourceImageUrl({ assetId: null }, o), null);
-  assert.equal(sourceImageUrl(null, o), null);
+test('withStartEvent：第 1 小節 HS 1、標記缺 BPM、保留既有旗標、不改動原稿', () => {
+  const d = createChart();
+  d.measures = [{ beats: 4, grid: 4, gogo: false, notes: [] }];
+  d.flags = { 0: ['offgrid'] };
+  const out = withStartEvent(d);
+  assert.deepEqual(out.events, [{ m: 0, t: 0, hs: 1 }]);
+  assert.deepEqual(out.flags[0], ['offgrid', 'nobpm']);
+  assert.deepEqual(d.flags[0], ['offgrid']);
+  assert.ok(validateChart(out).length > 0);
 });
 
 test('I4 createAutosaver：debounce 合併、存檔中又修改會接著再存、flush 立即存', async () => {

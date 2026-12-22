@@ -1,4 +1,4 @@
-// 獨立 App（不在 claude.ai 裡）用的本機能力：資料與原圖存在這台裝置的 IndexedDB
+// 本機能力：資料與原圖存在這台裝置的 IndexedDB
 const DB_NAME = 'taiko-reader';
 const STORES = ['songs', 'charts', 'marks', 'logs', 'prefs', 'assets'];
 const clone = (x) => structuredClone(x);
@@ -28,7 +28,7 @@ function txDone(tx) {
   });
 }
 
-// 與 memoryBackend／claudeBackend 相同介面；watch 在本分頁與其他分頁（BroadcastChannel）寫入後觸發
+// 與 memoryBackend 相同介面；watch 在本分頁與其他分頁（BroadcastChannel）寫入後觸發
 export async function idbBackend(idb) {
   const db = await openDb(idb);
   const listeners = [];
@@ -73,7 +73,7 @@ export async function idbBackend(idb) {
 export function localAssets(backend) {
   return {
     async upload(file) { return { id: await backend.putAsset(file) }; },
-    // 原圖網址（找不到就回 null，交給 sourceImageUrl 處理其他來源）
+    // 原圖網址（找不到就回 null）
     async resolve(source) {
       const id = source && source.assetId;
       if (typeof id !== 'string' || !id.startsWith('local-')) return null;

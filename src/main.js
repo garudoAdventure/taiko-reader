@@ -1,4 +1,4 @@
-import { createRepo, memoryBackend, claudeBackend } from './store/repo.js';
+import { createRepo, memoryBackend } from './store/repo.js';
 import { idbBackend, localAssets, localDownloads } from './store/local.js';
 import { createCloud, mergeInto } from './store/cloud.js';
 import { FIREBASE_CONFIG } from './store/firebase-config.js';
@@ -8,13 +8,11 @@ import { closeAllDialogs } from './ui/dialog.js';
 import { mountSongList, parseRoute, withTimeout, shouldReroute } from './ui/songList.js';
 
 const app = document.getElementById('app');
-// 三種執行環境：claude.ai artifact（window.claude）、獨立 App（存在本機）、開發模式（網址加 ?dev，記憶體＋種子譜面）
-const IN_CLAUDE = typeof window.claude !== 'undefined';
-const DEV = !IN_CLAUDE && new URLSearchParams(location.search).has('dev');
-const STANDALONE = !IN_CLAUDE && !DEV;
+// 兩種執行環境：一般（資料存在本機，可登入雲端同步）、開發模式（網址加 ?dev，記憶體＋種子譜面）
+const DEV = new URLSearchParams(location.search).has('dev');
 
 // 共用狀態：能力還沒到之前 repo 是 null，畫面先以清單框架出現
-const ctx = { repo: null, state: 'loading', caps: { db: null, user: null, assets: null, sample: null, downloads: null, uid: null } };
+const ctx = { repo: null, state: 'loading', caps: { assets: null, downloads: null } };
 
 let current = null;   // 目前畫面（都有 destroy）
 let waiting = false;  // 目前顯示的是「等能力」的清單，repo 就緒後要重跑路由
@@ -74,7 +72,7 @@ function changed() {
 
 async function boot() {
   if (DEV) {
-    // 開發模式（沒有 Claude artifact 環境）：記憶體後端＋種子譜面；downloads 沒有，匯出鈕隱藏
+    // 開發模式：記憶體後端＋種子譜面；downloads 沒有，匯出鈕隱藏
     const repo = createRepo(memoryBackend());
     try { await repo.saveChart(await (await fetch('tests/fixtures/dev-seed.json')).json()); } catch (e) {
       app.textContent = `無法載入開發用譜面：${e.message}`; return;
@@ -84,44 +82,17 @@ async function boot() {
     changed();
     return;
   }
-  if (STANDALONE) {
-    // 獨立 App：資料存在這台裝置；沒有 Claude 可讀 HS／BPM（改手動填寫）
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    let backend;
-    try { backend = await idbBackend(); } catch (e) {
-      ctx.state = 'failed'; ctx.detail = `無法開啟本機資料庫：${e && e.message ? e.message : e}`; changed(); return;
-    }
-    ctx.caps.assets = localAssets(backend);
-    ctx.caps.downloads = localDownloads();
-    if (FIREBASE_CONFIG) await startSync(backend);
-    if (!ctx.repo) ctx.repo = createRepo(backend);
-    ctx.state = 'ready';
-    changed();
-    return;
+  // 資料存在這台裝置的 IndexedDB；設定了 Firebase 就可登入同步
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  let backend;
+  try { backend = await idbBackend(); } catch (e) {
+    ctx.state = 'failed'; ctx.detail = `無法開啟本機資料庫：${e && e.message ? e.message : e}`; changed(); return;
   }
-  // 每個能力都可能是 null 或等很久：各自等到了再更新畫面
-  const optional = (name) => Promise.resolve().then(() => window.claude.use(name)).catch(() => null);
-  for (const name of ['assets', 'sample', 'downloads']) {
-    optional(name).then((cap) => { ctx.caps[name] = cap || null; changed(); });
-  }
-  // 取得 db／user／uid 共用 10 秒；逾時後才解開的結果不得再掛任何東西
-  let timedOut = false;
-  const connect = async () => {
-    const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
-    const uid = user ? await user.id() : null;
-    return { db, user, uid };
-  };
-  let got;
-  try { got = await withTimeout(connect(), 10000); } catch (e) {
-    if (e && e.timeout) { timedOut = true; ctx.state = 'timeout'; } else { ctx.state = 'failed'; ctx.detail = e && e.message ? e.message : String(e); }
-    changed();
-    return;
-  }
-  if (timedOut) return;
-  ctx.caps.db = got.db; ctx.caps.user = got.user; ctx.caps.uid = got.uid || null;
-  if (!got.db || !got.user || !got.uid) { ctx.state = 'nodb'; changed(); return; }
-  ctx.repo = createRepo(claudeBackend(got.db, got.uid));
+  ctx.caps.assets = localAssets(backend);
+  ctx.caps.downloads = localDownloads();
+  if (FIREBASE_CONFIG) await startSync(backend);
+  if (!ctx.repo) ctx.repo = createRepo(backend);
   ctx.state = 'ready';
   changed();
 }

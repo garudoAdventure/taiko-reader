@@ -27,46 +27,6 @@ export function memoryBackend(seed = {}) {
   };
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function withRetry(fn) {
-  try { return await fn(); } catch (e) {
-    if (e && e.code === 'unavailable') {
-      await sleep(200 + Math.random() * 400);
-      return fn();
-    }
-    throw e;
-  }
-}
-
-export function claudeBackend(db, uid) {
-  const col = (c) => db.collection(`data/users/${uid}/lists/${c}`);
-  const dataOf = (snap) => clone(snap.data());
-  return {
-    async get(c, id) {
-      const snap = await withRetry(() => col(c).doc(id).get());
-      return snap.exists ? dataOf(snap) : null;
-    },
-    async put(c, id, obj) { await withRetry(() => col(c).doc(id).set(clone(obj))); },
-    async del(c, id) { await withRetry(() => col(c).doc(id).delete()); },
-    async where(c, field, value) {
-      const snap = await withRetry(() => col(c).where(field, '==', value).get());
-      return snap.docs.map(dataOf);
-    },
-    async all(c) {
-      const snap = await withRetry(() => col(c).get());
-      return snap.docs.map(dataOf);
-    },
-    watch(c, field, value, cb, onError) {
-      const q = field === undefined ? col(c) : col(c).where(field, '==', value);
-      return q.onSnapshot((snap) => {
-        if (snap.metadata?.fromCache && snap.empty) return;
-        cb(snap.docs.map(dataOf));
-      }, onError);
-    },
-  };
-}
-
 export function createRepo(backend) {
   const byUpdated = (a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
   return {

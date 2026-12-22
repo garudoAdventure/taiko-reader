@@ -50,12 +50,10 @@ export function exportErrorMessage(e) {
 }
 
 const STATE_TEXT = {
-  loading: '正在連線…（第一次可能要等一下）',
-  nodb: '請登入 claude.ai 才能存檔。目前無法匯入或編輯譜面。',
-  timeout: '讀取逾時，請重新整理',
+  loading: '載入中…',
 };
 
-// ctx：{ repo, caps, state }，state 為 'loading'｜'ready'｜'nodb'；main.js 在能力到齊後更新 ctx 並呼叫 refresh()
+// ctx：{ repo, caps, state }，state 為 'loading'｜'ready'｜'failed'；main.js 在能力到齊後更新 ctx 並呼叫 refresh()
 export function mountSongList(root, ctx, { message = '' } = {}) {
   let alive = true, songs = null, loadError = '', loading = false, notice = message, noticeKind = message ? 'info' : '';
 
@@ -86,7 +84,7 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
   function renderMsg() {
     const bootText = ctx.repo ? '' : ctx.state === 'failed' ? `啟動失敗：${ctx.detail || ''}` : STATE_TEXT[ctx.state] || '';
     const text = loadError || bootText || notice || (ctx.sync && ctx.sync.error) || '';
-    const kind = loadError || ['nodb', 'timeout', 'failed'].includes(ctx.state) || (!notice && ctx.sync && ctx.sync.error) ? 'error' : noticeKind;
+    const kind = loadError || ctx.state === 'failed' || (!notice && ctx.sync && ctx.sync.error) ? 'error' : noticeKind;
     msg.textContent = text;
     msg.hidden = !text;
     msg.className = `list-msg ${kind}`;

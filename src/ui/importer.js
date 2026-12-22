@@ -3,7 +3,6 @@ import { createChart, validateChart, TPB } from '../model/chart.js';
 import { buildTimeline, xAt } from '../model/timing.js';
 import { recognize } from '../recognize/index.js';
 import { RecognizeError } from '../recognize/layout.js';
-import { readText, mergeOcr } from '../recognize/ocr.js';
 import { drawRange, readColors } from './strip.js';
 import { STRIP } from './geometry.js';
 import { openMeasureEditor, handWrites } from './measureEditor.js';
@@ -91,16 +90,14 @@ export function boxesFromSource(source, n) {
   return out;
 }
 
-// 原圖網址：只接受同源網址（匯入的備份檔可能帶別人的網址），否則用 assetId 組 /_blob/<id>
-export function sourceImageUrl(source, origin = globalThis.location && globalThis.location.origin) {
-  if (!source) return null;
-  const u = source.assetUrl;
-  if (typeof u === 'string' && u) {
-    if (/^\/(?![/\\])\S*$/.test(u)) return u;
-    try { const x = new URL(u); if (origin && x.origin === origin) return x.href; } catch { /* 不是網址就略過 */ }
-  }
-  if (typeof source.assetId === 'string' && /^[\w.~:@+-]+$/.test(source.assetId)) return `/_blob/${source.assetId}`;
-  return null;
+// 新匯入的譜面還沒有 BPM／HS（要使用者填）：第 1 小節先放 HS 1 並標記缺 BPM；不改動原稿
+export function withStartEvent(draft) {
+  const chart = structuredClone(draft);
+  chart.flags ||= {};
+  (chart.flags[0] ||= []);
+  if (!chart.flags[0].includes('nobpm')) chart.flags[0].push('nobpm');
+  chart.events = [{ m: 0, t: 0, hs: 1 }];
+  return chart;
 }
 
 // 修改即時保存：debounce 後依序存檔；存檔中又有修改就接著再存一次。
@@ -179,7 +176,6 @@ async function decodeToCanvas(file) {
 export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
   let alive = true, draft = null, tl = null, file = null, sourceCanvas = null, boxes = null, savedId = null;
   let groups = [], cards = [], susp = [], cur = -1, editor = null;
-  const abort = new AbortController(); // 離開畫面時中止進行中的 OCR，不再花使用者的用量
   let colors = readColors(document.documentElement);
 
   const wrap = el('div', 'importer');
@@ -283,15 +279,9 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
       const base = createChart();
       base.measures = rec.measures; base.spans = rec.spans; base.flags = rec.flags;
       boxes = rec.boxes;
-      let results = null;
-      if (caps.sample) {
-        prog.text('請 Claude 讀取 HS／BPM…（第一次會詢問是否同意）');
-        results = await readText(caps.sample, sourceCanvas, boxes, { signal: abort.signal });
-        if (!alive) return;
-      }
-      draft = mergeOcr(base, results);
+      draft = withStartEvent(base);
       draft.source = { assetId: null, width: sourceCanvas.width, height: sourceCanvas.height, boxes: boxes.map((b) => [b.x0, b.y0, b.x1, b.y1, b.row]) };
-      showReview(results === null ? '無法自動讀取，請手動填寫 BPM／HS' : '');
+      showReview('請手動填寫歌名、難度、BPM／HS');
     } catch (e) {
       if (alive) showUpload(`發生錯誤：${e && e.message ? e.message : e}`);
     }
@@ -472,7 +462,6 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
           try {
             const r = await caps.assets.upload(file);
             draft.source.assetId = typeof r === 'string' ? r : (r && (r.id ?? r.assetId)) ?? null;
-            if (r && typeof r === 'object' && typeof r.url === 'string') draft.source.assetUrl = r.url;
           } catch { notes.push('已儲存。原圖上傳失敗，之後無法對照原圖'); }
         }
         if (!draft.title) draft.title = '未命名譜面';
@@ -490,7 +479,7 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
         location.hash = `#song-${savedId}`;
       } catch (e) {
         if (!alive) return;
-        saveMsg.textContent = `無法儲存：${e && e.message ? e.message : e}${typeof window.claude !== 'undefined' ? '（可能需要登入 claude.ai 才能存檔）' : ''}`;
+        saveMsg.textContent = `無法儲存：${e && e.message ? e.message : e}`;
         saveMsg.hidden = false;
         done.textContent = '完成';
         refreshStatus();
@@ -518,7 +507,6 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
       let url = null;
       if (caps.assets && caps.assets.resolve) { try { url = await caps.assets.resolve(draft.source); } catch { url = null; } }
       if (!alive) return;
-      url ||= sourceImageUrl(draft.source);
       const restored = boxesFromSource(draft.source, draft.measures.length);
       if (url && restored) {
         setBody(el('p', 'imp-status', '載入原圖…', { role: 'status' }));
@@ -534,7 +522,7 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
 
   return {
     destroy() {
-      alive = false; abort.abort();
+      alive = false;
       if (editor) editor.close();
       if (saver) saver.flush(); // 離開前把待存的修改存掉
       root.replaceChildren();
