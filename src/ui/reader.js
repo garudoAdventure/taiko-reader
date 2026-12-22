@@ -114,6 +114,9 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     const bEditChart = button('編輯譜面', 'menu-item', { role: 'menuitem' });
     bEditChart.addEventListener('click', () => { closeMenu(); location.hash = `#edit-${songId}`; });
     menu.append(bEditChart);
+    const bReimport = button('重新匯入譜面', 'menu-item', { role: 'menuitem', title: '上傳新圖重新辨識，換掉音符、保留筆記' });
+    bReimport.addEventListener('click', () => { closeMenu(); location.hash = `#reimport-${songId}`; });
+    menu.append(bReimport);
     wrap.append(menu);
     const r = bMore.getBoundingClientRect();
     menu.style.top = `${r.bottom + 4}px`;

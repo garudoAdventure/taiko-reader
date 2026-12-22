@@ -124,3 +124,25 @@ test('I4 createAutosaver：invalid／丟錯誤算未儲存，成功後恢復；s
   mode = 'invalid'; s.touch(); await s.settle();
   assert.equal(s.hasUnsaved(), false);
 });
+
+import { replaceNotes } from '../src/ui/importer.js';
+test('replaceNotes：只換音符相關欄位，其餘沿用原本的譜', () => {
+  const old = createChart({ title: '舊歌', course: 'むずかしい', level: 7 });
+  old.measures = [{ beats: 4, grid: 4, gogo: false, notes: [{ t: 0, type: 'd' }] }];
+  old.events = [{ m: 0, t: 0, bpm: 150, hs: 1.5 }];
+  old.spans = []; old.flags = { 0: ['x'] }; old.source = { assetId: 'old' };
+  const rec = { measures: [{ beats: 4, grid: 4, gogo: true, notes: [{ t: 12, type: 'k' }] }], spans: [{ type: 'roll', m0: 0, t0: 0, m1: 0, t1: 24 }], flags: {} };
+  const src = { assetId: null, width: 10, height: 10, boxes: [] };
+  const { draft, before, after } = replaceNotes(old, rec, src);
+  assert.equal(draft.id, old.id);
+  assert.equal(draft.title, '舊歌');
+  assert.equal(draft.course, 'むずかしい');
+  assert.equal(draft.level, 7);
+  assert.deepEqual(draft.events, old.events);
+  assert.deepEqual(draft.measures, rec.measures);
+  assert.deepEqual(draft.spans, rec.spans);
+  assert.deepEqual(draft.flags, {});
+  assert.equal(draft.source, src);
+  assert.deepEqual([before, after], [1, 1]);
+  assert.equal(old.measures[0].notes[0].type, 'd');
+});

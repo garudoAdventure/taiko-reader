@@ -55,6 +55,7 @@ async function route() {
   if (mine !== seq) return;
   if (!chart) { fallBackToList('找不到這首歌，可能已被刪除'); return; }
   if (r.name === 'edit') { show(() => mountImporter(app, { repo: ctx.repo, caps: ctx.caps, editSongId: r.id })); return; }
+  if (r.name === 'reimport') { show(() => mountImporter(app, { repo: ctx.repo, caps: ctx.caps, replaceSongId: r.id })); return; }
   const reader = show(() => mountReader(app, { repo: ctx.repo, songId: r.id, caps: ctx.caps }));
   if (DEV) {
     window.__reader = reader;

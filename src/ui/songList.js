@@ -9,7 +9,7 @@ export function parseRoute(hash) {
   const h = String(hash || '').replace(/^#/, '');
   if (h === '') return { name: 'list' };
   if (h === 'import') return { name: 'import' };
-  const m = /^(song|edit)-([A-Za-z0-9_.~:@+-]+)$/.exec(h);
+  const m = /^(song|edit|reimport)-([A-Za-z0-9_.~:@+-]+)$/.exec(h);
   if (m) return { name: m[1], id: m[2] };
   return { name: 'unknown' };
 }

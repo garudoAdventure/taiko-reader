@@ -173,7 +173,14 @@ async function decodeToCanvas(file) {
   return { canvas, img: ctx.getImageData(0, 0, canvas.width, canvas.height) };
 }
 
-export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
+// 重新匯入：沿用原本的譜（id、歌名、難度、BPM／HS 等），只換掉音符相關欄位；回傳新舊小節數
+export function replaceNotes(old, rec, source) {
+  const draft = { ...structuredClone(old), measures: rec.measures, spans: rec.spans || [], flags: rec.flags || {}, source };
+  return { draft, before: old.measures.length, after: rec.measures.length };
+}
+
+export function mountImporter(root, { repo, caps = {}, editSongId, replaceSongId } = {}) {
+  let original = null; // 重新匯入時的原本譜面
   let alive = true, draft = null, tl = null, file = null, sourceCanvas = null, boxes = null, savedId = null;
   let groups = [], cards = [], susp = [], cur = -1, editor = null;
   let colors = readColors(document.documentElement);
@@ -182,7 +189,7 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
   const bar = el('div', 'toolbar');
   const back = button('← 返回', 'back', { 'aria-label': '返回' });
   const saveState = el('span', 'imp-save', '', { role: 'status', 'aria-live': 'polite' });
-  bar.append(back, el('h1', 'song-title', editSongId ? '編輯譜面' : '匯入譜面'), saveState);
+  bar.append(back, el('h1', 'song-title', editSongId ? '編輯譜面' : replaceSongId ? '重新匯入譜面' : '匯入譜面'), saveState);
 
   // 編輯既有譜面：修改即時保存（只在 validateChart 通過時存）；新匯入：到「完成」才進 db
   const saver = editSongId ? createAutosaver({
@@ -214,8 +221,9 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
   back.addEventListener('click', async () => {
     if (saver) await saver.flush();
     if (unsaved()) {
-      const p = el('p', null, editSongId ? '目前的修改有問題，還沒有存到。離開會失去這些修改。' : '這次匯入還沒有儲存，離開會失去辨識與修正的結果。');
-      const ok = await openDialog({ title: editSongId ? '放棄尚未儲存的修改？' : '放棄這次匯入？', body: p, actions: [{ label: '繼續編輯', value: 'stay', primary: true }, { label: '放棄', value: 'leave' }] });
+      const p = el('p', null, editSongId ? '目前的修改有問題，還沒有存到。離開會失去這些修改。'
+        : replaceSongId ? '這次重新匯入還沒有儲存，離開後原本的譜面不會改變。' : '這次匯入還沒有儲存，離開會失去辨識與修正的結果。');
+      const ok = await openDialog({ title: editSongId ? '放棄尚未儲存的修改？' : replaceSongId ? '放棄這次重新匯入？' : '放棄這次匯入？', body: p, actions: [{ label: '繼續編輯', value: 'stay', primary: true }, { label: '放棄', value: 'leave' }] });
       if (ok !== 'leave' || !alive) return;
     }
     location.hash = '';
@@ -230,7 +238,9 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
   function showUpload(message) {
     const input = el('input', 'imp-file', null, { type: 'file', accept: 'image/*', id: 'imp-file' });
     const drop = el('label', 'imp-drop', null, { for: 'imp-file' });
-    drop.append(el('strong', null, '選擇譜面圖片，或把圖片拖到這裡'), el('span', 'imp-hint', '請使用 wiki 的譜面圖，一首歌一張圖'));
+    drop.append(el('strong', null, '選擇譜面圖片，或把圖片拖到這裡'), el('span', 'imp-hint', replaceSongId
+      ? `重新匯入「${original ? original.title : ''}」：會換掉音符，保留筆記與歌名、BPM／HS`
+      : '請使用 wiki 的譜面圖，一首歌一張圖'));
     const err = el('p', 'imp-error', message || '', { role: 'alert' });
     err.hidden = !message;
     for (const ev of ['dragenter', 'dragover']) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); });
@@ -276,11 +286,20 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
       }
       if (!alive) return;
       prog.set(1);
+      boxes = rec.boxes;
+      const source = { assetId: null, width: sourceCanvas.width, height: sourceCanvas.height, boxes: boxes.map((b) => [b.x0, b.y0, b.x1, b.y1, b.row]) };
+      if (original) {
+        const r = replaceNotes(original, rec, source);
+        draft = r.draft; // 不經過 withStartEvent：BPM／HS 變化沿用原本的
+        showReview(r.before !== r.after
+          ? `小節數和原本不同（原本 ${r.before}、這次 ${r.after}），筆記可能會錯位。確定要換掉就按完成，否則按返回放棄`
+          : '已換上新辨識的音符，筆記會保留。檢查後按完成');
+        return;
+      }
       const base = createChart({ course: 'おに', level: 10 }); // 預設難度おに ★10，可在總覽修改
       base.measures = rec.measures; base.spans = rec.spans; base.flags = rec.flags;
-      boxes = rec.boxes;
       draft = withStartEvent(base);
-      draft.source = { assetId: null, width: sourceCanvas.width, height: sourceCanvas.height, boxes: boxes.map((b) => [b.x0, b.y0, b.x1, b.y1, b.row]) };
+      draft.source = source;
       showReview('請填寫歌名與 BPM／HS（難度預設おに ★10）');
     } catch (e) {
       if (alive) showUpload(`發生錯誤：${e && e.message ? e.message : e}`);
@@ -515,6 +534,14 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
       }
       showReview('');
       if (saver) saveState.textContent = '已儲存';
+    }).catch((e) => { if (alive) setBody(el('p', 'imp-error', `無法讀取譜面：${e && e.message ? e.message : e}`, { role: 'alert' })); });
+  } else if (replaceSongId) {
+    setBody(el('p', 'imp-status', '載入譜面…', { role: 'status' }));
+    repo.getChart(replaceSongId).then((c) => {
+      if (!alive) return;
+      if (!c) { setBody(el('p', 'imp-error', '找不到這首歌', { role: 'alert' })); return; }
+      original = c;
+      showUpload('');
     }).catch((e) => { if (alive) setBody(el('p', 'imp-error', `無法讀取譜面：${e && e.message ? e.message : e}`, { role: 'alert' })); });
   } else {
     showUpload('');

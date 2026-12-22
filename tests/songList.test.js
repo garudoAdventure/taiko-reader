@@ -44,3 +44,6 @@ test('I1：只有等 repo 的清單在 repo 到時才重跑路由', () => {
   assert.equal(shouldReroute(false, { x: 1 }), false); // 閱讀器／匯入畫面不重掛
   assert.equal(shouldReroute(false, null), false);
 });
+test('parseRoute：重新匯入', () => {
+  assert.deepEqual(parseRoute('#reimport-abc_1'), { name: 'reimport', id: 'abc_1' });
+});
