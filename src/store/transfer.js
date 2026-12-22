@@ -3,7 +3,7 @@ import { RANGE_COLORS, STATUSES, COUNT_MAX } from '../model/annotations.js';
 
 const FORMAT = 'taiko-reader';
 const VERSION = 1;
-const KINDS = ['mnote', 'range', 'hands', 'divider', 'count'];
+const KINDS = ['mnote', 'range', 'hands', 'divider', 'count', 'dots'];
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 
 export function buildExport(chart, marks, logs) {
@@ -33,12 +33,13 @@ function markProblem(mk, measures) {
     if (!Number.isInteger(mk.n) || mk.n < 1 || mk.n > COUNT_MAX) return '備份檔的數字標記不正確';
   } else if (mk.kind === 'divider') {
     if (!isIdx(mk.m) || !isIdx(mk.t)) return '備份檔的分隔線位置不正確';
-  } else if (mk.kind === 'hands') {
-    if (!isObj(mk.map)) return '備份檔的手順資料格式不正確';
-    if (!inMeasures(mk.m, measures)) return '備份檔的手順指到不存在的小節';
+  } else if (mk.kind === 'hands' || mk.kind === 'dots') {
+    const name = mk.kind === 'hands' ? '手順' : '紅藍點', ok = mk.kind === 'hands' ? ['L', 'R'] : ['d', 'k'];
+    if (!isObj(mk.map)) return `備份檔的${name}資料格式不正確`;
+    if (!inMeasures(mk.m, measures)) return `備份檔的${name}指到不存在的小節`;
     const len = measureTicks(measures[mk.m]);
     for (const [t, h] of Object.entries(mk.map)) {
-      if (!/^\d+$/.test(t) || Number(t) >= len || (h !== 'L' && h !== 'R')) return '備份檔的手順內容不正確';
+      if (!/^\d+$/.test(t) || Number(t) >= len || !ok.includes(h)) return `備份檔的${name}內容不正確`;
     }
   }
   return null;
@@ -82,7 +83,7 @@ export function asCopy(data) {
   for (const mk of out.marks) {
     const old = mk.id;
     mk.songId = songId;
-    mk.id = mk.kind === 'hands' ? `${songId}-h${mk.m}` : newId();
+    mk.id = mk.kind === 'hands' ? `${songId}-h${mk.m}` : mk.kind === 'dots' ? `${songId}-o${mk.m}` : newId();
     if (mk.kind === 'range') rangeIds.set(old, mk.id);
   }
   for (const lg of out.logs) {

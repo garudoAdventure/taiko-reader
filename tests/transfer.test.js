@@ -153,3 +153,14 @@ test('匯入：數字標記位置與數字要合法', () => {
   assert.equal(tryCount({ m0: 1, t0: 0, m1: 0, t1: 48, n: 7 }), false);
   assert.equal(tryCount({ m0: 0, m1: 0, n: 7 }), false);
 });
+test('匯入：紅藍點內容要合法；另存副本時 id 換成新歌', () => {
+  const { c, marks, logs } = fixture();
+  const withDots = (map, m = 0) => { const ex = structuredClone(buildExport(c, marks, logs)); ex.marks.push({ id: `${c.id}-o${m}`, songId: c.id, kind: 'dots', m, map }); return ex; };
+  assert.equal(parseImport(text(withDots({ 0: 'd' }))).ok, true);
+  assert.equal(parseImport(text(withDots({ 0: 'L' }))).ok, false);
+  assert.equal(parseImport(text(withDots({ 999: 'k' }))).ok, false);
+  assert.equal(parseImport(text(withDots({ 0: 'd' }, 5))).ok, false);
+  const cp = asCopy(withDots({ 0: 'k' }));
+  const d = cp.marks.find((k) => k.kind === 'dots');
+  assert.equal(d.id, `${cp.chart.id}-o0`);
+});

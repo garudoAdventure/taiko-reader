@@ -75,13 +75,14 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const bPlay = button('▶ 播放', 'play', { disabled: '', 'aria-pressed': 'false' });
   const bDiv = button('分隔線', '', { disabled: '', 'aria-pressed': 'false', title: '點軌道插入分隔線（32 分音符），點線刪除，拖曳線移動' });
   const bPrac = button('練習段', '', { disabled: '', 'aria-pressed': 'false', title: '在軌道上拖曳選取，新增練習段' });
+  const bDots = button('紅藍點', '', { disabled: '', 'aria-pressed': 'false', title: '點音符標紅點／藍點（一下打掉的音符）：紅 → 藍 → 取消' });
   const bCount = button('數字', '', { disabled: '', 'aria-pressed': 'false', title: '在軌道上拖過一段音符，標記共幾顆；點括號可修改' });
   const bUndo = button('↶', '', { disabled: '', 'aria-label': '復原', title: '復原（Ctrl＋Z）' });
   const bRedo = button('↷', '', { disabled: '', 'aria-label': '重做', title: '重做（Ctrl＋Shift＋Z）' });
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   // 中間的控制項放進可橫向捲動的群組：標題先縮短（省略號），再不夠就捲動；← 與 ⋯ 固定在兩端、不會被裁掉
   const mid = el('div', 'tb-mid');
-  mid.append(title, bMode, hsGrp, zoomGrp, bPlay, bDiv, bPrac, bCount, bUndo, bRedo);
+  mid.append(title, bMode, hsGrp, zoomGrp, bPlay, bDiv, bPrac, bCount, bDots, bUndo, bRedo);
   bar.append(back, mid, bMore);
 
   // 「⋯」選單：匯出、編輯譜面
@@ -319,17 +320,19 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   // 工具模式：分隔線／練習段（同時只開一種；Esc 或再按一次離開）
   function setTool(t) {
     view.tool = t && view.tool !== t ? t : null;
-    for (const [b, id] of [[bDiv, 'divider'], [bPrac, 'practice'], [bCount, 'count']]) {
+    for (const [b, id] of [[bDiv, 'divider'], [bPrac, 'practice'], [bCount, 'count'], [bDots, 'dots']]) {
       b.classList.toggle('on', view.tool === id);
       b.setAttribute('aria-pressed', String(view.tool === id));
     }
     stripHost.classList.toggle('tool-divider', view.tool === 'divider');
     stripHost.classList.toggle('tool-practice', view.tool === 'practice');
     stripHost.classList.toggle('tool-count', view.tool === 'count');
+    stripHost.classList.toggle('tool-dots', view.tool === 'dots');
   }
   bDiv.addEventListener('click', () => { if (strip) setTool('divider'); });
   bPrac.addEventListener('click', () => { if (strip) setTool('practice'); });
   bCount.addEventListener('click', () => { if (strip) setTool('count'); });
+  bDots.addEventListener('click', () => { if (strip) setTool('dots'); });
   function onToolKey(e) {
     if (e.key !== 'Escape' || !view.tool || document.querySelector('.dlg-backdrop')) return;
     e.preventDefault(); setTool(null);
@@ -388,7 +391,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       // 播放中所有點擊都不動作；暫停時點號碼＝記錄起點並開筆記
       strip.on('tap', (hit) => {
         if (playback.isPlaying()) return;
-        if (hit && hit.kind === 'number') lastNumberTap = hit.m;
+        if (hit && hit.kind === 'number' && !view.tool) lastNumberTap = hit.m;
         annotator.handleTap(hit);
       });
       strip.on('longpress', (hit) => { if (!playback.isPlaying()) annotator.handleLongPress(hit); });
@@ -408,7 +411,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       }, (e) => annotator.showError(e)) : null;
       // 後備偵測：輸入事件白名單以外的捲動（空白鍵、PageDown、觸控板、捲軸拖曳、輔助科技）
       strip.on('scroll', ({ x }) => { if (playback.isPlaying() && Math.abs(x - lastSetX) > 1) stopPlay(); });
-      bPlay.disabled = false; bDiv.disabled = false; bPrac.disabled = false; bCount.disabled = false;
+      bPlay.disabled = false; bDiv.disabled = false; bPrac.disabled = false; bCount.disabled = false; bDots.disabled = false;
       strip.render();
       syncToolbar();
       syncPanel();

@@ -164,6 +164,18 @@ export function cycleHand(doc, songId, m, t) {
   return { ...base, map };
 }
 
+// 紅藍點：一下打掉的音符做記號（'d' 紅、'k' 藍）；存法同手順，每小節一筆
+const NEXT_DOT = { d: 'k', k: null };
+export function cycleDot(doc, songId, m, t) {
+  const base = doc ?? { id: `${songId}-o${m}`, songId, kind: 'dots', m, map: {} };
+  const map = { ...base.map };
+  const next = t in map ? NEXT_DOT[map[t]] : 'd';
+  if (next) map[t] = next;
+  else delete map[t];
+  return { ...base, map };
+}
+
+// 手順與紅藍點共用：音符被移除後，修剪對應的記號
 export function pruneHands(handDocs, chart) {
   const out = [];
   for (const doc of handDocs) {

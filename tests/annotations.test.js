@@ -257,3 +257,20 @@ test('countLabel：寫出起訖音符的位置', () => {
   assert.equal(countLabel(c, tl, { s: 144, e: 176 }), '第 1 小節第 4–4⅔ 拍');
   assert.equal(countLabel(c, tl, { s: 144, e: 192 }), '第 1 小節第 4 拍–第 2 小節第 1 拍');
 });
+
+import { cycleDot } from '../src/model/annotations.js';
+test('cycleDot：紅 → 藍 → 刪除，不改輸入', () => {
+  const a = cycleDot(null, 's', 2, 12);
+  assert.equal(a.id, 's-o2');
+  assert.equal(a.kind, 'dots');
+  assert.deepEqual(a.map, { 12: 'd' });
+  const b = cycleDot(a, 's', 2, 12);
+  assert.deepEqual(b.map, { 12: 'k' });
+  assert.deepEqual(a.map, { 12: 'd' });
+  assert.deepEqual(cycleDot(b, 's', 2, 12).map, {});
+});
+test('pruneHands 也能清理紅藍點文件', () => {
+  const c = mkChart([m([{ t: 0, type: 'd' }])]);
+  const out = pruneHands([{ id: 's-o0', songId: 's', kind: 'dots', m: 0, map: { 0: 'd', 12: 'k' } }], c);
+  assert.deepEqual(out.map((d) => d.map), [{ 0: 'd' }]);
+});

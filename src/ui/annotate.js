@@ -1,4 +1,4 @@
-import { makeMeasureNote, makeRange, makeDivider, makeCount, countNotesIn, COUNT_MAX, noteTicks, countPos, stepNote, countLabel, nextPracticeName, cycleHand, RANGE_COLORS, RANGE_STEP, rangeSpan, rangeFromTicks, rangeLabel } from '../model/annotations.js';
+import { cycleDot, makeMeasureNote, makeRange, makeDivider, makeCount, countNotesIn, COUNT_MAX, noteTicks, countPos, stepNote, countLabel, nextPracticeName, cycleHand, RANGE_COLORS, RANGE_STEP, rangeSpan, rangeFromTicks, rangeLabel } from '../model/annotations.js';
 import { localStamp } from '../model/chart.js';
 import { createRangeSelect, createMarkWriter } from './annotateState.js';
 import { openDialog } from './dialog.js';
@@ -248,6 +248,8 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
         return;
       }
       if (!hit) return;
+      // 紅藍點工具：只處理點到音符
+      if (getView().tool === 'dots') { if (hit.kind === 'note') api.cycleDotAt(hit.m, hit.t); return; }
       if (hit.kind === 'number') editMeasureNote(hit.m);
       else if (hit.kind === 'note' && getView().handMode) api.cycleHandAt(hit.m, hit.t);
     },
@@ -275,6 +277,12 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
       const doc = cycleHand(before, songId, m, t);
       const after = Object.keys(doc.map).length ? doc : null;
       return safe(commit(before, after));
+    },
+    cycleDotAt(m, t) {
+      const id = `${songId}-o${m}`;
+      const before = find(id);
+      const doc = cycleDot(before, songId, m, t);
+      return safe(commit(before, Object.keys(doc.map).length ? doc : null));
     },
     editMeasureNote,
     editRange(id) {

@@ -109,3 +109,10 @@ test('countAt：點在括號那一列且在括號範圍內才算', () => {
   assert.equal(countAt(tl, [k], view, ox, ox + xAt(tl, 96, view.mode, view.ppb) + 20, y), null);
   assert.equal(countAt(tl, [{ ...k, kind: 'range' }], view, ox, mid, y), null);
 });
+test('紅藍點：每個點多畫一個圓', () => {
+  const t = seed.measures[0].notes[0].t;
+  const arcs = (ctx) => ctx.calls.filter((k) => k === 'arc').length;
+  const base = arcs(run());
+  const withDot = arcs(run({ marks: [{ id: 's-o0', songId: 's', kind: 'dots', m: 0, map: { [t]: 'd' } }] }));
+  assert.equal(withDot, base + 1);
+});

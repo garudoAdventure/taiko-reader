@@ -205,9 +205,9 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
   async function persist() {
     const saved = await repo.saveChart(draft);
     try {
-      const w = handWrites((await repo.listMarks(saved.id)).filter((k) => k.kind === 'hands'), saved);
+      const w = handWrites((await repo.listMarks(saved.id)).filter((k) => k.kind === 'hands' || k.kind === 'dots'), saved);
       await Promise.all([...w.put.map((d) => repo.putMark(d)), ...w.del.map((id) => repo.delMark(id))]);
-    } catch (e) { return { saved, handsError: `譜面已儲存，但手順整理失敗：${e && e.message ? e.message : e}` }; }
+    } catch (e) { return { saved, handsError: `譜面已儲存，但手順／紅藍點整理失敗：${e && e.message ? e.message : e}` }; }
     return { saved, handsError: null };
   }
 

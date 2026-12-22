@@ -135,6 +135,15 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
     }
   }
 
+  // 紅藍點（一下打掉的音符）：軌道底部、對齊音符的小圓點
+  for (const k of marks) {
+    if (k.kind !== 'dots' || k.m < a || k.m > b) continue;
+    for (const [t, v] of Object.entries(k.map || {})) {
+      ctx.fillStyle = v === 'k' ? c.ka : c.don;
+      ctx.beginPath(); ctx.arc(X(k.m, Number(t)), ly1 - 9, 4, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
   // 分隔線（筆記用）：黑色虛線，蓋在音符上面，長度與灰色軌道相同
   ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
   for (const k of marks) {
@@ -404,7 +413,7 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     }
     else if (tl0 === 'practice') { down.drag = tickAtPx(px); down.practice = true; e.preventDefault(); }
     else if (tl0 === 'divider' && mouse && dividerNear(px)) { down.moveDiv = dividerNear(px); e.preventDefault(); }
-    else if (tl0 === 'divider') { if (mouse) { down.pan = { x: e.clientX, sx: scroller.scrollLeft }; e.preventDefault(); } }
+    else if (tl0 === 'divider' || tl0 === 'dots') { if (mouse) { down.pan = { x: e.clientX, sx: scroller.scrollLeft }; e.preventDefault(); } }
     else if (hit && hit.kind === 'number' && e.pointerType !== 'touch') down.drag = tickAtPx(px);
     // 滑鼠在號碼列與把手以外按住拖曳＝捲動長條（觸控由瀏覽器原生 pan-x 處理）
     else if (mouse) { down.pan = { x: e.clientX, sx: scroller.scrollLeft }; e.preventDefault(); }
