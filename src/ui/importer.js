@@ -276,12 +276,12 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
       }
       if (!alive) return;
       prog.set(1);
-      const base = createChart();
+      const base = createChart({ course: 'おに', level: 10 }); // 預設難度おに ★10，可在總覽修改
       base.measures = rec.measures; base.spans = rec.spans; base.flags = rec.flags;
       boxes = rec.boxes;
       draft = withStartEvent(base);
       draft.source = { assetId: null, width: sourceCanvas.width, height: sourceCanvas.height, boxes: boxes.map((b) => [b.x0, b.y0, b.x1, b.y1, b.row]) };
-      showReview('請手動填寫歌名、難度、BPM／HS');
+      showReview('請填寫歌名與 BPM／HS（難度預設おに ★10）');
     } catch (e) {
       if (alive) showUpload(`發生錯誤：${e && e.message ? e.message : e}`);
     }
