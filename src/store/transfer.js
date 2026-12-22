@@ -1,9 +1,9 @@
 import { newId, validateChart, measureTicks } from '../model/chart.js';
-import { RANGE_COLORS, STATUSES } from '../model/annotations.js';
+import { RANGE_COLORS, STATUSES, COUNT_MAX } from '../model/annotations.js';
 
 const FORMAT = 'taiko-reader';
 const VERSION = 1;
-const KINDS = ['mnote', 'range', 'hands', 'divider'];
+const KINDS = ['mnote', 'range', 'hands', 'divider', 'count'];
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 
 export function buildExport(chart, marks, logs) {
@@ -27,6 +27,10 @@ function markProblem(mk, measures) {
     if (!RANGE_COLORS.includes(mk.color)) return '備份檔的範圍標記顏色不正確';
     if (!STATUSES.includes(mk.status)) return '備份檔的範圍標記狀態不正確';
     if (mk.text !== undefined && typeof mk.text !== 'string') return '備份檔的範圍標記說明不正確';
+  } else if (mk.kind === 'count') {
+    if (!isIdx(mk.m0) || !isIdx(mk.m1) || mk.m0 > mk.m1 || !isIdx(mk.t0) || !Number.isInteger(mk.t1) || mk.t1 < 1
+      || (mk.m0 === mk.m1 && mk.t0 >= mk.t1)) return '備份檔的數字標記不正確';
+    if (!Number.isInteger(mk.n) || mk.n < 1 || mk.n > COUNT_MAX) return '備份檔的數字標記不正確';
   } else if (mk.kind === 'divider') {
     if (!isIdx(mk.m) || !isIdx(mk.t)) return '備份檔的分隔線位置不正確';
   } else if (mk.kind === 'hands') {

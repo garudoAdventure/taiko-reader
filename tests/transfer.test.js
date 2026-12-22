@@ -141,3 +141,15 @@ test('匯入：分隔線位置要是非負整數', () => {
   assert.equal(tryDiv({ m: 0, t: -6 }), false);
   assert.equal(tryDiv({ m: 0.5, t: 0 }), false);
 });
+test('匯入：數字標記位置與數字要合法', () => {
+  const { c, marks, logs } = fixture();
+  const tryCount = (d) => { const ex = structuredClone(buildExport(c, marks, logs)); ex.marks.push({ id: 'c1', songId: c.id, kind: 'count', ...d }); return parseImport(text(ex)).ok; };
+  const pos = { m0: 0, t0: 0, m1: 0, t1: 48 };
+  assert.equal(tryCount({ ...pos, n: 7 }), true);
+  assert.equal(tryCount({ ...pos, n: 0 }), false);
+  assert.equal(tryCount({ ...pos, n: 1.5 }), false);
+  assert.equal(tryCount({ ...pos, n: 1000 }), false);
+  assert.equal(tryCount({ ...pos }), false);
+  assert.equal(tryCount({ m0: 1, t0: 0, m1: 0, t1: 48, n: 7 }), false);
+  assert.equal(tryCount({ m0: 0, m1: 0, n: 7 }), false);
+});

@@ -1,4 +1,4 @@
-import { makeMeasureNote, makeRange, makeDivider, nextPracticeName, cycleHand, RANGE_COLORS, RANGE_STEP, rangeSpan, rangeFromTicks, rangeLabel } from '../model/annotations.js';
+import { makeMeasureNote, makeRange, makeDivider, makeCount, countNotesIn, COUNT_MAX, noteTicks, countPos, stepNote, countLabel, nextPracticeName, cycleHand, RANGE_COLORS, RANGE_STEP, rangeSpan, rangeFromTicks, rangeLabel } from '../model/annotations.js';
 import { localStamp } from '../model/chart.js';
 import { createRangeSelect, createMarkWriter } from './annotateState.js';
 import { openDialog } from './dialog.js';
@@ -154,6 +154,63 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     }
   }
 
+  // 數字標記：範圍微調＋數字（新增時預設帶入範圍內的音符數）
+  // again：數字不合法時重開，保留剛才的範圍與輸入 { span, moved, value }
+  // 起點／終點的 ◀ ▶ 一次跳一顆音符；span 為絕對 tick { s, e }，e 是最後一顆音符的位置
+  async function countDialog(existing, init, again = null) {
+    const tl = getTimeline(), chart = getChart(), ticks = noteTicks(chart, tl);
+    const sp0 = rangeSpan(tl, existing || init) || { s: 0, e: 1 };
+    let span = (again && again.span) || sp0, moved = !!(again && again.moved);
+    const body = el('div', 'annot-form');
+    const label = el('div', 'annot-span-label', '', { 'aria-live': 'polite' });
+    const show = () => { label.textContent = countLabel(chart, tl, span); preview({ ...countPos(tl, span), label: label.textContent }); };
+    const move = (which, dir) => {
+      let { s, e } = span;
+      if (which === 's') { const t = stepNote(ticks, s, dir); if (t < e) s = t; }
+      else { const t = stepNote(ticks, e - s <= 1 ? s : e, dir); if (t > s) e = t; else if (t === s) e = s + 1; }
+      if (s === span.s && e === span.e) return;
+      span = { s, e }; moved = true; show();
+      // 還沒自己改過數字：跟著新範圍更新預設的音符數
+      if (auto) num.value = String(countNotesIn(chart, tl, span));
+    };
+    const row = el('div', 'annot-span');
+    for (const [name, which] of [['起點', 's'], ['終點', 'e']]) {
+      const g = el('div', 'annot-nudge', null, { role: 'group', 'aria-label': name });
+      const back = el('button', 'btn', '◀', { type: 'button', 'aria-label': `${name}往前一顆音符` });
+      const fwd = el('button', 'btn', '▶', { type: 'button', 'aria-label': `${name}往後一顆音符` });
+      back.addEventListener('click', () => move(which, -1));
+      fwd.addEventListener('click', () => move(which, 1));
+      g.append(el('span', null, name), back, fwd);
+      row.append(g);
+    }
+    const num = el('input', 'annot-input', null, { type: 'number', inputmode: 'numeric', min: '1', max: String(COUNT_MAX), step: '1', 'aria-label': '音符數', placeholder: '音符數' });
+    if (again) num.value = again.value;
+    else if (existing) num.value = String(existing.n);
+    else { const c = countNotesIn(chart, tl, span); if (c > 0) num.value = String(c); }
+    let auto = !existing && !again;
+    num.addEventListener('input', () => { auto = false; });
+    body.append(label, row, num);
+    const actions = [{ label: '取消', value: null }];
+    if (existing) actions.push({ label: '刪除', value: 'del' });
+    actions.push({ label: '儲存', value: 'save', primary: true });
+    show();
+    let r;
+    try { r = await dialog({ title: existing ? '編輯數字標記' : '新增數字標記', body, actions }); } finally { preview(null); }
+    if (r === 'del') { if (existing) await safe(commit(existing, null)); return; }
+    if (r !== 'save') return;
+    const n = Number(num.value);
+    if (num.value.trim() === '' || !Number.isInteger(n) || n < 1 || n > COUNT_MAX) {
+      showMsg(`請輸入 1–${COUNT_MAX} 的整數`, { error: true });
+      return countDialog(existing, init, { span, moved, value: num.value });
+    }
+    const pos = moved || !existing ? countPos(tl, span) : null;
+    if (!existing) await safe(commit(null, makeCount(songId, pos, n)));
+    else {
+      const spanChanged = !!pos && !sameSpan(tl, existing, pos);
+      if (spanChanged || existing.n !== n) await safe(commit(existing, { ...existing, ...(spanChanged ? pos : {}), n, updatedAt: localStamp() }));
+    }
+  }
+
   // ── 手機：長按起點 → 提示 → 點終點
   function endSelect() {
     sel.cancel();
@@ -175,7 +232,7 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     endDragWatch();
     const r = dragRange;
     dragRange = null;
-    if (r) setTimeout(() => editRangeDialog(null, r.range, { practice: r.practice }), 0);
+    if (r) setTimeout(() => (r.count ? countDialog(null, r.range) : editRangeDialog(null, r.range, { practice: r.practice })), 0);
   }
   function onDragCancel() { endDragWatch(); dragRange = null; preview(null); }
 
@@ -229,6 +286,20 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
       if (dialogOpen || sel.isActive()) return;
       api.handleDragNumbers(range);
       dragRange.practice = true;
+    },
+    // 數字模式：在軌道上拖過一段，放開後開對話框；點括號＝編輯
+    handleDragCount(range) {
+      if (dialogOpen || sel.isActive()) return;
+      api.handleDragNumbers(range);
+      if (!dragRange) return;
+      dragRange.count = true;
+      const tl = getTimeline(), sp = rangeSpan(tl, range);
+      if (sp) preview({ ...range, label: countLabel(getChart(), tl, sp) });
+    },
+    cancelCountDrag() { onDragCancel(); },
+    editCount(id) {
+      const k = find(id);
+      if (!dialogOpen && k && k.kind === 'count') return countDialog(k);
     },
     // 分隔線模式：點到線＝刪除；點空白＝在該位置新增
     toggleDivider({ near, pos }) {

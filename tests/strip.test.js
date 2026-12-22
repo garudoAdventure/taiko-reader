@@ -89,3 +89,23 @@ test('I2：tick 0 與譜面結尾都能放在判定線下', async () => {
   const hit = hitTest(seed, tl, px + scroll - lead, 50, 'game', 40);
   assert.deepEqual([hit.kind, hit.m, hit.t], ['note', m, note.t]);
 });
+
+import { countAt } from '../src/ui/strip.js';
+import { STRIP } from '../src/ui/geometry.js';
+import { xAt } from '../src/model/timing.js';
+const cnt = (over = {}) => ({ id: 'c1', songId: 's', kind: 'count', m0: 0, t0: 0, m1: 0, t1: 96, n: 7, ...over });
+test('數字標記：畫出數字徽章', () => {
+  assert.ok(run({ marks: [cnt()] }).texts.includes('7'));
+});
+test('數字標記：起點超出譜面時不畫也不出錯', () => {
+  const ctx = run({ marks: [cnt({ m0: seed.measures.length + 5, m1: seed.measures.length + 5 })] });
+  assert.ok(!ctx.texts.includes('7'));
+});
+test('countAt：點在括號那一列且在括號範圍內才算', () => {
+  const tl = buildTimeline(seed), view = { mode: 'game', ppb: 40 }, k = cnt(), ox = 16;
+  const mid = ox + xAt(tl, 48, view.mode, view.ppb), y = (STRIP.countRow[0] + STRIP.countRow[1]) / 2;
+  assert.equal(countAt(tl, [k], view, ox, mid, y), k);
+  assert.equal(countAt(tl, [k], view, ox, mid, 56), null);
+  assert.equal(countAt(tl, [k], view, ox, ox + xAt(tl, 96, view.mode, view.ppb) + 20, y), null);
+  assert.equal(countAt(tl, [{ ...k, kind: 'range' }], view, ox, mid, y), null);
+});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTimeline, xAt, absTick } from '../src/model/timing.js';
-import { STRIP, STRIP_COMPACT, RANGE_ROW, stripHeight, visibleMeasures, hitTest } from '../src/ui/geometry.js';
+import { STRIP, STRIP_COMPACT, RANGE_ROW, COUNT_ROW, stripHeight, visibleMeasures, hitTest } from '../src/ui/geometry.js';
 
 const chart = () => ({
   measures: [
@@ -43,4 +43,14 @@ test('stripHeight：手順與範圍標籤都有時多一列，避免範圍標籤
   assert.equal(stripHeight(true, true), STRIP.height + RANGE_ROW);
   // 範圍標籤畫在 height − 12，必須落在手順列下方
   assert.ok(stripHeight(true, true) - 12 - 8 >= STRIP.handRow[1]);
+});
+
+test('stripHeight：有數字標記時手順下面多一列，範圍說明排在最下面不蓋括號', () => {
+  assert.deepEqual(STRIP.countRow, [112, 128]);
+  assert.equal(COUNT_ROW, 16);
+  assert.equal(stripHeight(true, false, true), STRIP.height + COUNT_ROW);
+  assert.equal(stripHeight(true, true, true), STRIP.height + COUNT_ROW + RANGE_ROW);
+  assert.equal(stripHeight(false, true, true), STRIP.height + COUNT_ROW + RANGE_ROW);
+  assert.ok(stripHeight(true, true, true) - 12 - 8 >= STRIP.countRow[1]);
+  assert.ok(stripHeight(true, false, true) >= STRIP.countRow[1]);
 });

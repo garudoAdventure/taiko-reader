@@ -57,6 +57,65 @@ export function dividerTick(tl, d) {
   return d.m >= 0 && d.m < tl.measureTick0.length ? tl.measureTick0[d.m] + d.t : null;
 }
 
+// ── 數字標記：一段音符共幾顆（數字由使用者填）；位置格式與範圍相同
+export const COUNT_MAX = 999;
+export function makeCount(songId, { m0, t0, m1, t1 }, n) {
+  return { id: newId(), songId, kind: 'count', m0, t0, m1, t1, n, updatedAt: localStamp() };
+}
+// 絕對 tick 區間 [s, e]（含兩端）內的音符數
+export function countNotesIn(chart, tl, { s, e }) {
+  let n = 0;
+  chart.measures.forEach((me, m) => {
+    const t0 = tl.measureTick0[m];
+    if (t0 == null) return;
+    for (const note of me.notes) if (t0 + note.t >= s && t0 + note.t <= e) n++;
+  });
+  return n;
+}
+
+// 所有音符的絕對 tick（由小到大）
+export function noteTicks(chart, tl) {
+  const out = [];
+  chart.measures.forEach((me, m) => {
+    const t0 = tl.measureTick0[m];
+    if (t0 != null) for (const note of me.notes) out.push(t0 + note.t);
+  });
+  return out.sort((a, b) => a - b);
+}
+// 絕對 tick 區間 [s, e) → {m0,t0,m1,t1}（不吸附；e 落在小節線上算前一小節的結尾）
+function spanToPos(tl, s, e) {
+  const m0 = measureAtTick(tl, s), m1 = measureAtTick(tl, e - 1);
+  return { m0, t0: s - tl.measureTick0[m0], m1, t1: e - tl.measureTick0[m1] };
+}
+export const countPos = (tl, { s, e }) => spanToPos(tl, s, Math.max(e, s + 1));
+// 數字標記的範圍：兩端各吸附到最近的音符；兩端同一顆時終點＝起點＋1 tick；沒有音符時退回 16 分格
+export function countFromTicks(chart, tl, a, b) {
+  const ticks = noteTicks(chart, tl);
+  if (!ticks.length) return rangeFromTicks(tl, a, b);
+  const near = (x) => ticks.reduce((best, t) => (Math.abs(t - x) < Math.abs(best - x) ? t : best), ticks[0]);
+  const s = near(Math.min(a, b)), e = near(Math.max(a, b));
+  return countPos(tl, { s, e });
+}
+// 從 cur 往前（-1）／往後（1）跳到下一顆音符；沒有了就停在原地
+export function stepNote(ticks, cur, dir) {
+  if (dir > 0) { const t = ticks.find((x) => x > cur); return t === undefined ? cur : t; }
+  for (let i = ticks.length - 1; i >= 0; i--) if (ticks[i] < cur) return ticks[i];
+  return cur;
+}
+const FRAC_N = [[0, ''], [1 / 4, '¼'], [1 / 3, '⅓'], [1 / 2, '½'], [2 / 3, '⅔'], [3 / 4, '¾']];
+function beatPos(x) {
+  const i = Math.floor(x + 1e-9), f = x - i, hit = FRAC_N.find(([v]) => Math.abs(v - f) < 1e-6);
+  return hit ? `${i}${hit[1]}` : String(Math.round(x * 100) / 100);
+}
+// 顯示用：起訖音符各自的位置（第幾小節第幾拍）
+export function countLabel(chart, tl, { s, e }) {
+  const at = (k) => { const m = measureAtTick(tl, k); return { m, b: beatPos(1 + (k - tl.measureTick0[m]) / TPB) }; };
+  const p = at(s);
+  if (e - s <= 1) return `第 ${p.m + 1} 小節第 ${p.b} 拍`;
+  const q = at(e);
+  return p.m === q.m ? `第 ${p.m + 1} 小節第 ${p.b}–${q.b} 拍` : `第 ${p.m + 1} 小節第 ${p.b} 拍–第 ${q.m + 1} 小節第 ${q.b} 拍`;
+}
+
 // 新練習段的預設名稱：練習段 N（N 取目前沒用到的最小號碼）
 export function nextPracticeName(ranges) {
   const used = new Set(ranges.map((r) => /^練習段 (\d+)$/.exec(r.text || '')).filter(Boolean).map((x) => Number(x[1])));

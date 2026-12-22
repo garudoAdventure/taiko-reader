@@ -29,7 +29,8 @@ html, body { height: 100%; overflow-x: hidden; }
 .strip-canvas.on-numbers { cursor: col-resize; }
 .strip-canvas.on-edge { cursor: ew-resize; }
 .strip-host.tool-divider .strip-canvas:not(.on-edge):not(.panning) { cursor: copy; }
-.strip-host.tool-practice .strip-canvas { cursor: crosshair; touch-action: none; }
+.strip-host.tool-practice .strip-canvas,
+.strip-host.tool-count .strip-canvas { cursor: crosshair; touch-action: none; }
 .strip-spacer { position: absolute; top: 0; left: 0; height: 1px; pointer-events: none; }
 
 /* 閱讀器 */

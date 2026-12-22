@@ -75,12 +75,13 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const bPlay = button('▶ 播放', 'play', { disabled: '', 'aria-pressed': 'false' });
   const bDiv = button('分隔線', '', { disabled: '', 'aria-pressed': 'false', title: '點軌道插入分隔線（32 分音符），點線刪除，拖曳線移動' });
   const bPrac = button('練習段', '', { disabled: '', 'aria-pressed': 'false', title: '在軌道上拖曳選取，新增練習段' });
+  const bCount = button('數字', '', { disabled: '', 'aria-pressed': 'false', title: '在軌道上拖過一段音符，標記共幾顆；點括號可修改' });
   const bUndo = button('↶', '', { disabled: '', 'aria-label': '復原', title: '復原（Ctrl＋Z）' });
   const bRedo = button('↷', '', { disabled: '', 'aria-label': '重做', title: '重做（Ctrl＋Shift＋Z）' });
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   // 中間的控制項放進可橫向捲動的群組：標題先縮短（省略號），再不夠就捲動；← 與 ⋯ 固定在兩端、不會被裁掉
   const mid = el('div', 'tb-mid');
-  mid.append(title, bMode, hsGrp, zoomGrp, bPlay, bDiv, bPrac, bUndo, bRedo);
+  mid.append(title, bMode, hsGrp, zoomGrp, bPlay, bDiv, bPrac, bCount, bUndo, bRedo);
   bar.append(back, mid, bMore);
 
   // 「⋯」選單：匯出、編輯譜面
@@ -318,15 +319,17 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   // 工具模式：分隔線／練習段（同時只開一種；Esc 或再按一次離開）
   function setTool(t) {
     view.tool = t && view.tool !== t ? t : null;
-    for (const [b, id] of [[bDiv, 'divider'], [bPrac, 'practice']]) {
+    for (const [b, id] of [[bDiv, 'divider'], [bPrac, 'practice'], [bCount, 'count']]) {
       b.classList.toggle('on', view.tool === id);
       b.setAttribute('aria-pressed', String(view.tool === id));
     }
     stripHost.classList.toggle('tool-divider', view.tool === 'divider');
     stripHost.classList.toggle('tool-practice', view.tool === 'practice');
+    stripHost.classList.toggle('tool-count', view.tool === 'count');
   }
   bDiv.addEventListener('click', () => { if (strip) setTool('divider'); });
   bPrac.addEventListener('click', () => { if (strip) setTool('practice'); });
+  bCount.addEventListener('click', () => { if (strip) setTool('count'); });
   function onToolKey(e) {
     if (e.key !== 'Escape' || !view.tool || document.querySelector('.dlg-backdrop')) return;
     e.preventDefault(); setTool(null);
@@ -391,6 +394,9 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       strip.on('longpress', (hit) => { if (!playback.isPlaying()) annotator.handleLongPress(hit); });
       strip.on('dragnumbers', (range) => { if (!playback.isPlaying()) annotator.handleDragNumbers(range); });
       strip.on('dragpractice', (range) => { if (!playback.isPlaying()) annotator.handleDragPractice(range); });
+      strip.on('dragcount', (range) => { if (!playback.isPlaying()) annotator.handleDragCount(range); });
+      strip.on('counttap', ({ id }) => { if (!playback.isPlaying()) annotator.editCount(id); });
+      strip.on('countcancel', () => annotator.cancelCountDrag());
       strip.on('dividertap', (ev) => { if (!playback.isPlaying()) annotator.toggleDivider(ev); });
       strip.on('dividermove', ({ id, pos }) => { if (!playback.isPlaying()) annotator.moveDivider(id, pos); });
       strip.on('dividermoveend', ({ id, pos }) => { annotator.moveDividerEnd(id, playback.isPlaying() ? null : pos); });
@@ -402,7 +408,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
       }, (e) => annotator.showError(e)) : null;
       // 後備偵測：輸入事件白名單以外的捲動（空白鍵、PageDown、觸控板、捲軸拖曳、輔助科技）
       strip.on('scroll', ({ x }) => { if (playback.isPlaying() && Math.abs(x - lastSetX) > 1) stopPlay(); });
-      bPlay.disabled = false; bDiv.disabled = false; bPrac.disabled = false;
+      bPlay.disabled = false; bDiv.disabled = false; bPrac.disabled = false; bCount.disabled = false;
       strip.render();
       syncToolbar();
       syncPanel();

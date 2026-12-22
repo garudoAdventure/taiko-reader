@@ -1,14 +1,18 @@
 import { TPB, snapTick } from '../model/chart.js';
 import { measureAtTick, tickAtX, xAt, absTick } from '../model/timing.js';
 
-export const STRIP = { height: 116, numberRow: [0, 18], lane: [20, 92], handRow: [96, 112], noteR: 14, bigR: 20, pad: 16 };
+export const STRIP = { height: 116, numberRow: [0, 18], lane: [20, 92], handRow: [96, 112], countRow: [112, 128], noteR: 14, bigR: 20, pad: 16 };
 
-// 長條實際高度：手順列與範圍標籤列各自需要時才留；兩者都有時範圍標籤排在手順下面，避免重疊
+// 長條實際高度：手順列、數字標記列、範圍標籤列各自需要時才留；
+// 數字列緊接在手順下面，範圍標籤永遠排在最下面，避免重疊
 export const STRIP_COMPACT = 98;
 export const RANGE_ROW = 18;
-export function stripHeight(showHands, hasRanges) {
-  if (showHands && hasRanges) return STRIP.height + RANGE_ROW;
-  return showHands || hasRanges ? STRIP.height : STRIP_COMPACT;
+export const COUNT_ROW = 16;
+export function stripHeight(showHands, hasRanges, hasCounts = false) {
+  let h = showHands || hasRanges || hasCounts ? STRIP.height : STRIP_COMPACT;
+  if (hasCounts) h += COUNT_ROW;
+  if (hasRanges && (showHands || hasCounts)) h += RANGE_ROW;
+  return h;
 }
 
 const MIN_HIT = 22;

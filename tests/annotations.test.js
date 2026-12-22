@@ -192,3 +192,68 @@ test('nextPracticeName 取沒用到的最小號碼', () => {
   assert.equal(nextPracticeName([]), '練習段 1');
   assert.equal(nextPracticeName([{ text: '練習段 1' }, { text: '練習段 3' }, { text: '別的' }]), '練習段 2');
 });
+
+import { makeCount, countNotesIn, COUNT_MAX } from '../src/model/annotations.js';
+test('makeCount 帶入位置與數字', () => {
+  const k = makeCount('s1', { m0: 1, t0: 24, m1: 1, t1: 72 }, 7);
+  assert.equal(k.kind, 'count');
+  assert.equal(k.songId, 's1');
+  assert.equal(k.n, 7);
+  assert.deepEqual([k.m0, k.t0, k.m1, k.t1], [1, 24, 1, 72]);
+  assert.ok(k.id && k.updatedAt);
+  assert.equal(COUNT_MAX, 999);
+});
+test('countNotesIn：含兩端、跨小節', () => {
+  const c = chart4();
+  c.measures[0].notes = [{ t: 0, type: 'd' }, { t: 144, type: 'k' }, { t: 156, type: 'd' }, { t: 168, type: 'd' }, { t: 180, type: 'k' }];
+  c.measures[1].notes = [{ t: 0, type: 'D' }, { t: 48, type: 'd' }];
+  const tl = buildTimeline(c);
+  assert.equal(countNotesIn(c, tl, { s: 144, e: 192 }), 5);
+  assert.equal(countNotesIn(c, tl, { s: 144, e: 191 }), 4);
+  assert.equal(countNotesIn(c, tl, { s: 145, e: 180 }), 3);
+  assert.equal(countNotesIn(c, tl, { s: 200, e: 300 }), 1);
+});
+
+import { noteTicks, countFromTicks, stepNote, countLabel } from '../src/model/annotations.js';
+const countChart = () => {
+  const c = chart4();
+  // 第 1 小節：0、144、160、176（24 分）；第 2 小節開頭 192（= 小節線）
+  c.measures[0].notes = [{ t: 0, type: 'd' }, { t: 144, type: 'k' }, { t: 160, type: 'd' }, { t: 176, type: 'd' }];
+  c.measures[1].notes = [{ t: 0, type: 'D' }];
+  return c;
+};
+test('noteTicks：所有音符的絕對 tick，由小到大', () => {
+  const c = countChart();
+  assert.deepEqual(noteTicks(c, buildTimeline(c)), [0, 144, 160, 176, 192]);
+});
+test('countFromTicks：兩端各吸附到最近的音符，順序不拘', () => {
+  const c = countChart(), tl = buildTimeline(c);
+  const r = countFromTicks(c, tl, 150, 170);
+  assert.deepEqual(rangeSpan(tl, r), { s: 144, e: 176 });
+  assert.deepEqual(rangeSpan(tl, countFromTicks(c, tl, 200, 140)), { s: 144, e: 192 });
+  // 終點剛好在小節線上：記成前一小節的結尾
+  assert.deepEqual(countFromTicks(c, tl, 140, 200), { m0: 0, t0: 144, m1: 0, t1: 192 });
+});
+test('countFromTicks：兩端吸到同一顆時仍是合法範圍；沒有音符時退回 16 分格', () => {
+  const c = countChart(), tl = buildTimeline(c);
+  const r = countFromTicks(c, tl, 158, 162);
+  const sp = rangeSpan(tl, r);
+  assert.equal(sp.s, 160);
+  assert.ok(sp.e > sp.s);
+  const empty = chart4(), tle = buildTimeline(empty);
+  assert.deepEqual(countFromTicks(empty, tle, 10, 50), rangeFromTicks(tle, 10, 50));
+});
+test('stepNote：跳到前／後一顆音符，到底就停', () => {
+  const ticks = [0, 144, 160, 176, 192];
+  assert.equal(stepNote(ticks, 160, 1), 176);
+  assert.equal(stepNote(ticks, 160, -1), 144);
+  assert.equal(stepNote(ticks, 192, 1), 192);
+  assert.equal(stepNote(ticks, 0, -1), 0);
+  assert.equal(stepNote(ticks, 150, 1), 160);
+  assert.equal(stepNote(ticks, 150, -1), 144);
+});
+test('countLabel：寫出起訖音符的位置', () => {
+  const c = countChart(), tl = buildTimeline(c);
+  assert.equal(countLabel(c, tl, { s: 144, e: 176 }), '第 1 小節第 4–4⅔ 拍');
+  assert.equal(countLabel(c, tl, { s: 144, e: 192 }), '第 1 小節第 4 拍–第 2 小節第 1 拍');
+});

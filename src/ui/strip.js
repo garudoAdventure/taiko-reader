@@ -1,7 +1,7 @@
 import { TPB } from '../model/chart.js';
 import { absTick, tickAtX, xAt } from '../model/timing.js';
 import { STRIP, stripHeight, hitTest, visibleMeasures } from './geometry.js';
-import { rangeSpan, rangeFromTicks, rangeLabel, dividerAt, dividerTick } from '../model/annotations.js';
+import { rangeSpan, rangeFromTicks, rangeLabel, dividerAt, dividerTick, countFromTicks } from '../model/annotations.js';
 
 const DEFAULT_COLORS = {
   bg: '#cfcfcf', lane: '#5d5d5d', lane2: '#4a4a4a', don: '#e8432f', ka: '#3fb6d6',
@@ -156,6 +156,22 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
     }
   }
 
+  // 數字標記：手順下面一條括號，數字徽章在中間
+  const cy = (STRIP.countRow[0] + STRIP.countRow[1]) / 2;
+  for (const k of marks) {
+    if (k.kind !== 'count' || k.m1 < a || k.m0 > b || k.m0 >= n) continue;
+    const sp = rangeSpan(tl, k);
+    if (!sp) continue;
+    const xs = RX(sp.s), xe = RX(sp.e);
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(xs, cy - 5); ctx.lineTo(xs, cy); ctx.lineTo(xe, cy); ctx.lineTo(xe, cy - 5); ctx.stroke();
+    const label = String(k.n);
+    ctx.font = `700 11px ${FONT}`; ctx.textAlign = 'center';
+    const w = Math.max(16, ctx.measureText(label).width + 10), mx = (xs + xe) / 2;
+    ctx.fillStyle = '#111'; ctx.beginPath(); rrect(ctx, mx - w / 2, cy - 8, w, 16, 8); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(label, mx, cy);
+  }
+
   // 範圍說明、練習段外框與狀態標籤
   ctx.textAlign = 'left';
   for (const k of ranges) {
@@ -187,6 +203,22 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
   }
 }
 
+// 數字標記：指標在括號那一列、且在括號左右 8px 內的標記；多個時取中心最近的
+export function countAt(tl, marks, view, originX, px, py) {
+  if (!tl || py < STRIP.countRow[0] || py > STRIP.countRow[1]) return null;
+  let best = null, bd = Infinity;
+  for (const k of marks) {
+    if (k.kind !== 'count') continue;
+    const sp = rangeSpan(tl, k);
+    if (!sp) continue;
+    const xs = originX + xAt(tl, sp.s, view.mode, view.ppb), xe = originX + xAt(tl, sp.e, view.mode, view.ppb);
+    if (px < xs - 8 || px > xe + 8) continue;
+    const d = Math.abs(px - (xs + xe) / 2);
+    if (d < bd) { bd = d; best = k; }
+  }
+  return best;
+}
+
 export function createStrip(container, { getChart, getTimeline, getMarks, getView }) {
   const scroller = document.createElement('div');
   scroller.className = 'strip-scroll';
@@ -212,9 +244,11 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
   const physW = () => Math.max(1, Math.floor(scroller.clientWidth));
   const viewW = () => physW() / zoom();
   const sl = () => scroller.scrollLeft / zoom();
+  // 起點超出譜面的數字標記畫不出來，不為它多留一列
+  const hasCountRow = (mk) => { const ch = getChart(), n = ch && ch.measures ? ch.measures.length : 0; return mk.some((k) => k.kind === 'count' && k.m0 < n); };
   const curHeight = () => {
     const mk = getMarks() || [];
-    return stripHeight(!!(getView() || {}).handMode || mk.some((k) => k.kind === 'hands' && Object.keys(k.map || {}).length), mk.some((k) => k.kind === 'range'));
+    return stripHeight(!!(getView() || {}).handMode || mk.some((k) => k.kind === 'hands' && Object.keys(k.map || {}).length), mk.some((k) => k.kind === 'range'), hasCountRow(mk));
   };
   const lead = () => stripLead(viewW());
   const totalWidth = ({ tl, view }) => stripContentWidth(viewW(), tl && tl.segs.length ? xAt(tl, tl.totalTicks, view.mode, view.ppb) : 0) * zoom();
@@ -291,7 +325,7 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     ctx.fillStyle = withAlpha(colors.acc, 0.28); ctx.fillRect(xs, 0, xe - xs, cssH);
     ctx.strokeStyle = colors.acc; ctx.lineWidth = 3; ctx.setLineDash([]);
     ctx.strokeRect(xs + 1.5, 1.5, xe - xs - 3, cssH - 3);
-    const label = rangeLabel(preview, st.chart);
+    const label = preview.label || rangeLabel(preview, st.chart);
     ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     const w = ctx.measureText(label).width + 12, lx = Math.max(Math.min(xs + 3, cssW - w - 4), Math.min(4, xe - w - 3));
     ctx.fillStyle = colors.acc; ctx.beginPath(); rrect(ctx, lx, 2, w, 16, 8); ctx.fill();
@@ -363,6 +397,11 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     down = { px, py, hit, moved: false, long: false, drag: null, id: e.pointerId };
     const edge = mouse ? edgeAt(px, py) : null, tl0 = tool();
     if (edge) { down.resize = edge; e.preventDefault(); }
+    else if (tl0 === 'count') {
+      const st = state(), k = countAt(st.tl, st.marks, st.view, lead() - sl(), px, py);
+      if (k) down.countHit = k.id; else { down.drag = tickAtPx(px); down.count = true; }
+      e.preventDefault();
+    }
     else if (tl0 === 'practice') { down.drag = tickAtPx(px); down.practice = true; e.preventDefault(); }
     else if (tl0 === 'divider' && mouse && dividerNear(px)) { down.moveDiv = dividerNear(px); e.preventDefault(); }
     else if (tl0 === 'divider') { if (mouse) { down.pan = { x: e.clientX, sx: scroller.scrollLeft }; e.preventDefault(); } }
@@ -391,7 +430,8 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
       down.divPos = dividerAt(st.tl, tickAtPx(px));
       emit('dividermove', { id: down.moveDiv.id, pos: down.divPos });
     } else if (down.drag != null) {
-      emit(down.practice ? 'dragpractice' : 'dragnumbers', rangeFromTicks(st.tl, down.drag, tickAtPx(px)));
+      if (down.count) emit('dragcount', countFromTicks(st.chart, st.tl, down.drag, tickAtPx(px)));
+      else emit(down.practice ? 'dragpractice' : 'dragnumbers', rangeFromTicks(st.tl, down.drag, tickAtPx(px)));
     }
   });
   canvas.addEventListener('pointerup', (e) => {
@@ -408,6 +448,8 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
       return;
     }
     if (d.practice) { if (!d.moved) emit('practicetap', null); return; }
+    if (d.countHit) { if (!d.moved) emit('counttap', { id: d.countHit }); return; }
+    if (d.count) return;
     if (!d.moved && !d.long) emit('tap', d.hit);
   });
   canvas.addEventListener('pointercancel', () => {
@@ -415,6 +457,7 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     if (d && d.resize) emit('resizeend', { id: d.resize.id, range: null });
     if (d && d.moveDiv) emit('dividermoveend', { id: d.moveDiv.id, pos: null });
     if (d && d.practice) emit('practicecancel', null);
+    if (d && d.count) emit('countcancel', null);
   });
 
   const api = {
