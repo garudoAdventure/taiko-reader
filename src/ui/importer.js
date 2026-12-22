@@ -319,9 +319,9 @@ export function mountImporter(root, { repo, caps = {}, editSongId } = {}) {
     const done = button('完成', 'primary');
     const saveMsg = el('p', 'imp-error', '', { role: 'alert' });
     saveMsg.hidden = true;
-    foot.append(errs, saveMsg, done);
+    foot.append(done, errs, saveMsg);
 
-    setBody(head, note, nav, list, foot);
+    setBody(head, note, foot, nav, list);
 
     function refreshStatus() {
       susp = suspiciousList(draft.flags, draft.measures.length);
