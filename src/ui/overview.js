@@ -128,7 +128,7 @@ export function createOverview(host, { strip, getChart, getTimeline, getMarks, g
       if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
       cv.style.height = `${OVERVIEW_H}px`;
       const marks = getMarks();
-      const k = [chart, tl, marks, view.mode, view.ppb, W, dpr];
+      const k = [chart, tl, marks, view.mode, view.ppb, view.mirror, W, dpr];
       if (!base || !key || k.some((v, i) => v !== key[i])) {
         colors = readColors(document.documentElement);
         base = document.createElement('canvas'); base.width = pw; base.height = ph;

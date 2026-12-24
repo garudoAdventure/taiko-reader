@@ -14,6 +14,8 @@
   --prac: #ff8a00;
 }
 :root[data-theme="light"] { color-scheme: light; }
+/* 鏡像：紅藍互換（閱讀器工具列的「鏡像」開關，不存檔） */
+:root[data-mirror] { --don: #3fb6d6; --ka: #e8432f; }
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: system-ui, "Noto Sans TC", sans-serif; }

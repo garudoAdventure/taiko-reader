@@ -72,7 +72,8 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const pref = loadPref();
   let songHs = loadSongHs(songId);
   // 長帶一律照時間比例（'game'）；等寬（'even'）只剩匯入畫面的預覽在用
-  const view = { mode: 'game', ppb: PPB * songHs, scale: pref.scale };
+  // mirror：鏡像（紅藍互換），只在這次開啟有效、不存檔
+  const view = { mode: 'game', ppb: PPB * songHs, scale: pref.scale, mirror: false };
   let chart = null, tl = null, marks = [], strip = null, alive = true, annotator = null, unwatch = null, overview = null;
   const undo = createUndo(50);
   const serial = createSerialUndo(undo, { onError: (e) => annotator && annotator.showError(e), onSettle: () => syncUndo() });
@@ -92,6 +93,9 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const zoomLbl = el('span', 'hs-lbl', '', { 'aria-live': 'polite' });
   const bZoomIn = button('＋', 'seg-btn', { 'aria-label': '放大譜面' });
   zoomGrp.append(bZoomOut, zoomLbl, bZoomIn);
+  // 鏡像開關（紅藍互換），不存檔
+  const bMirror = button('鏡像', '', { 'aria-pressed': 'false', title: '鏡像：紅藍互換（不存檔，離開這首歌就恢復）' });
+  bMirror.addEventListener('click', () => setMirror(!view.mirror));
   const bPlay = button('▶ 播放', 'play', { disabled: '', 'aria-pressed': 'false' });
   const bEdit = iconButton('edit', '編輯', 'btn edit-btn', { disabled: '', 'aria-pressed': 'false' });
   // 編輯模式：長帶正下方的工具列，一次只能選一個工具
@@ -108,7 +112,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   // 中間的控制項放進可橫向捲動的群組：標題先縮短（省略號），再不夠就捲動；← 與「編輯」「⋯」固定在兩端、不會被裁掉
   const mid = el('div', 'tb-mid');
-  mid.append(title, hsGrp, zoomGrp, bPlay);
+  mid.append(title, hsGrp, zoomGrp, bMirror, bPlay);
   bar.append(back, mid, bEdit, bMore);
 
   // 「⋯」選單：匯出、編輯譜面
@@ -268,6 +272,15 @@ export function mountReader(root, { repo, songId, caps = {} }) {
     syncToolbar();
     syncPanel();
   }
+  // 鏡像：根元素加 data-mirror，CSS 對調 --don／--ka，長帶、總覽與練習段預覽都跟著換色
+  function setMirror(on) {
+    view.mirror = on;
+    document.documentElement.toggleAttribute('data-mirror', on);
+    bMirror.classList.toggle('on', on);
+    bMirror.setAttribute('aria-pressed', String(on));
+    if (strip) strip.render();
+    syncPanel();
+  }
   // 譜面縮放：整條長帶（音符、軌道、文字）等比縮小，判定線上的位置不變
   function setScale(next) {
     const v = clampScale(next);
@@ -407,7 +420,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
 
   const api = {
     strip: null, view,
-    destroy() { alive = false; document.removeEventListener('keydown', onToolKey); playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); if (overview) overview.destroy(); if (strip) strip.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
+    destroy() { alive = false; document.documentElement.removeAttribute('data-mirror'); document.removeEventListener('keydown', onToolKey); playback.pause(); closeMenu(); if (unwatch) unwatch(); if (annotator) annotator.destroy(); if (overview) overview.destroy(); if (strip) strip.destroy(); document.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onUndoKey); root.replaceChildren(); },
   };
   return api;
 }
