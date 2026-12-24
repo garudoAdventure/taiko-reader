@@ -9,7 +9,7 @@ const mkChart = (measures) => ({ measures });
 const m = (notes, grid = 4) => ({ beats: 4, grid, gogo: false, notes });
 
 test('常數', () => {
-  assert.deepEqual(PRIORITIES, ['high', 'mid', 'low']);
+  assert.deepEqual(PRIORITIES, ['low', 'mid', 'high']);
   assert.deepEqual(STATUSES, ['todo', 'doing', 'done']);
 });
 
@@ -91,7 +91,7 @@ test('sortPractice 依位置排序、不改動原陣列；舊資料 practice: fa
   assert.deepEqual(rs.map((r) => r.id), ['a', 'b', 'c', 'd']);
 });
 
-test('sortPractice：優先度高的在前（沒有優先度的舊資料當「中」），同優先度依位置', () => {
+test('sortPractice：易 → 普 → 難（沒有難易度的舊資料當「普」），同難易度依位置', () => {
   const rs = [
     { id: 'low', m0: 1, practice: true, status: 'todo', priority: 'low' },
     { id: 'old', m0: 9, practice: true, status: 'todo', color: '#9b7bff' },
@@ -99,10 +99,10 @@ test('sortPractice：優先度高的在前（沒有優先度的舊資料當「�
     { id: 'mid', m0: 2, practice: true, status: 'todo', priority: 'mid' },
     { id: 'high1', m0: 3, practice: true, status: 'todo', priority: 'high' },
   ];
-  assert.deepEqual(sortPractice(rs).map((r) => r.id), ['high1', 'high2', 'mid', 'old', 'low']);
+  assert.deepEqual(sortPractice(rs).map((r) => r.id), ['low', 'mid', 'old', 'high1', 'high2']);
 });
 
-test('priorityOf／rangeColor：顏色由優先度決定，舊資料的 color 不算數', () => {
+test('priorityOf／rangeColor：顏色由難易度決定，舊資料的 color 不算數', () => {
   assert.equal(priorityOf({ priority: 'low' }), 'low');
   assert.equal(priorityOf({ color: '#2fbf71' }), 'mid');
   assert.equal(priorityOf({ priority: 'zzz' }), 'mid');

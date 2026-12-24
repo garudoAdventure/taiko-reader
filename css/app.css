@@ -109,7 +109,7 @@ html, body { height: 100%; overflow-x: hidden; }
 .annot-swatch .annot-dot { width: 28px; height: 28px; border: 2px solid transparent; }
 .annot-swatch input:checked + .annot-dot { border-color: var(--ink); box-shadow: 0 0 0 2px var(--bg) inset; }
 .annot-swatch input:focus-visible + .annot-dot { outline: 2px solid var(--acc); outline-offset: 2px; }
-/* 優先度選項：色點＋文字 */
+/* 難易度選項：色點＋文字 */
 .annot-colors { align-items: center; }
 .annot-prio-k { font-size: 14px; color: var(--mute); margin-right: 4px; }
 .annot-swatch.annot-prio { width: auto; gap: 6px; padding: 0 6px; font-size: 14px; }
@@ -121,7 +121,7 @@ html, body { height: 100%; overflow-x: hidden; }
 /* 練習段面板 */
 .prac-item { flex-direction: column; padding: 4px 6px 6px; gap: 2px; }
 .prac-head { position: relative; display: flex; align-items: center; gap: 4px; }
-/* 圓圈＝優先度按鈕 */
+/* 圓圈＝難易度按鈕 */
 .prac-prio { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
 .prac-prio:hover, .prac-prio[aria-expanded="true"] { background: var(--bg); }
 .prac-prio-menu { position: absolute; top: 44px; left: 0; z-index: 5; display: flex; gap: 2px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 16px rgb(0 0 0 / .25); }
@@ -222,6 +222,19 @@ html, body { height: 100%; overflow-x: hidden; }
 .song-open:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .song-name { font-size: 16px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song-meta { font-size: 13px; color: var(--mute); }
+.song-name-row { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
+.song-prio { width: 12px; height: 12px; }
+.song-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.song-tag, .tag-chip { font-size: 12px; line-height: 1.4; padding: 1px 8px; border-radius: 999px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); }
+.song-more { flex: none; align-self: center; font-size: 18px; padding: 4px 8px; border-color: transparent; background: transparent; }
+.menu-item.danger { color: #b3261e; }
+/* 標籤與難易度對話框 */
+.tag-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-chip { min-height: 36px; padding: 4px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+.tag-chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.tag-chip:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.tag-add { display: flex; gap: 6px; }
+.tag-add .annot-input { flex: 1 1 auto; min-width: 0; }
 .btn.danger { color: #b3261e; border-color: #b3261e; }
 .songlist .song-title { font-size: 17px; }
 

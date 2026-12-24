@@ -172,7 +172,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   wrap.append(bar, overviewHost, stripHost, editBar, noticeHost, panel);
   root.replaceChildren(wrap);
 
-  // 練習段面板的畫面狀態（開著的優先度選單、正在改名的練習段）
+  // 練習段面板的畫面狀態（開著的難易度選單、正在改名的練習段）
   const prac = { prioOpen: null, renaming: null, offMenu: null };
 
   function syncPanel() {

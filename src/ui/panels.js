@@ -53,12 +53,12 @@ export function previewSvg({ start, len, items }, xOf = evenBeats) {
   return svg;
 }
 
-// 優先度選單（點圓圈跳出）：高／中／低
+// 難易度選單（點圓圈跳出）：易／普／難
 function prioMenu(k, ctx, close) {
   const menu = document.createElement('div');
   menu.className = 'prac-prio-menu';
   menu.setAttribute('role', 'menu');
-  menu.setAttribute('aria-label', '優先度');
+  menu.setAttribute('aria-label', '難易度');
   const cur = priorityOf(k);
   for (const p of PRIORITIES) {
     const b = document.createElement('button');
@@ -100,7 +100,7 @@ function renameInput(k, ctx, done) {
   return inp;
 }
 
-// 練習段面板。ctx.practice＝{ prioOpen（開著優先度選單的 id）, renaming（正在改名的 id）, offMenu }
+// 練習段面板。ctx.practice＝{ prioOpen（開著難易度選單的 id）, renaming（正在改名的 id）, offMenu }
 function renderPractice(el, ctx) {
   const ui = ctx.practice;
   if (ui.offMenu) { ui.offMenu(); ui.offMenu = null; }
@@ -120,11 +120,11 @@ function renderPractice(el, ctx) {
     head.className = 'prac-head';
     const nameText = k.text || rangeLabel(k, ctx.chart);
 
-    // 圓圈＝優先度，點了跳出選單
+    // 圓圈＝難易度，點了跳出選單
     const prio = document.createElement('button');
     prio.type = 'button';
     prio.className = 'prac-prio';
-    prio.setAttribute('aria-label', `${nameText}優先度：${PRIORITY_LABEL[priorityOf(k)]}，按下變更`);
+    prio.setAttribute('aria-label', `${nameText}難易度：${PRIORITY_LABEL[priorityOf(k)]}，按下變更`);
     prio.setAttribute('aria-haspopup', 'menu');
     const open = ui.prioOpen === k.id;
     prio.setAttribute('aria-expanded', String(open));

@@ -16,6 +16,15 @@ test('sortSongs 依更新時間新到舊，缺時間排最後，不改動原陣�
   assert.deepEqual(sortSongs(a).map((s) => s.id), ['d', 'b', 'a', 'c']);
   assert.deepEqual(a, copy);
 });
+test('sortSongs 先依難易度易 → 普 → 難（沒設定當普），同難易度再依更新時間', () => {
+  const a = [
+    { id: 'hard', priority: 'high', updatedAt: '2026-12-24 10:00' },
+    { id: 'none', updatedAt: '2026-12-01 10:00' },
+    { id: 'easy', priority: 'low', updatedAt: '2026-01-01 10:00' },
+    { id: 'mid', priority: 'mid', updatedAt: '2026-12-20 10:00' },
+  ];
+  assert.deepEqual(sortSongs(a).map((s) => s.id), ['easy', 'mid', 'none', 'hard']);
+});
 
 import { withTimeout, exportErrorMessage } from '../src/ui/songList.js';
 

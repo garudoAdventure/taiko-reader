@@ -1,5 +1,6 @@
 import { newId, validateChart, measureTicks } from '../model/chart.js';
 import { PRIORITIES, STATUSES, COUNT_MAX } from '../model/annotations.js';
+import { songInfoProblem } from '../model/songInfo.js';
 
 const FORMAT = 'taiko-reader';
 const VERSION = 1;
@@ -24,9 +25,9 @@ function markProblem(mk, measures) {
     if (mk.t0 !== undefined || mk.t1 !== undefined) {
       if (!isIdx(mk.t0) || !Number.isInteger(mk.t1) || mk.t1 < 1 || (mk.m0 === mk.m1 && mk.t0 >= mk.t1)) return '備份檔的範圍標記位置不正確';
     }
-    // color 是舊版欄位（現在顏色由優先度決定），有的話仍要是合法色碼
+    // color 是舊版欄位（現在顏色由難易度決定），有的話仍要是合法色碼
     if (mk.color !== undefined && !/^#[0-9a-f]{6}$/i.test(mk.color)) return '備份檔的範圍標記顏色不正確';
-    if (mk.priority !== undefined && !PRIORITIES.includes(mk.priority)) return '備份檔的範圍標記優先度不正確';
+    if (mk.priority !== undefined && !PRIORITIES.includes(mk.priority)) return '備份檔的範圍標記難易度不正確';
     if (!STATUSES.includes(mk.status)) return '備份檔的範圍標記狀態不正確';
     if (mk.text !== undefined && typeof mk.text !== 'string') return '備份檔的範圍標記說明不正確';
   } else if (mk.kind === 'count') {
@@ -58,6 +59,8 @@ export function parseImport(text) {
   const errs = validateChart(data.chart);
   if (errs.length) return { ok: false, error: `譜面資料有問題：${errs[0]}` };
   if (typeof data.chart.id !== 'string' || !data.chart.id) return { ok: false, error: '譜面缺少編號' };
+  const infoBad = songInfoProblem(data.chart);
+  if (infoBad) return { ok: false, error: infoBad };
   if (!Array.isArray(data.marks)) return { ok: false, error: '備份檔的筆記資料格式不正確' };
   for (const mk of data.marks) {
     if (!isObj(mk) || typeof mk.id !== 'string' || !mk.id) return { ok: false, error: '備份檔的筆記缺少編號' };

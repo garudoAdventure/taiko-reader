@@ -1,6 +1,8 @@
 import { openDialog } from './dialog.js';
 import { parseImport, exportSong, resolveImport, importBundle } from '../store/transfer.js';
 import { authErrorMessage } from '../store/cloud.js';
+import { PRIORITIES, PRIORITY_LABEL, PRIORITY_COLOR } from '../model/annotations.js';
+import { normalizeTags, collectTags, songPriority, TAG_MAX } from '../model/songInfo.js';
 
 const READ_TIMEOUT_MS = 10000;
 
@@ -14,9 +16,12 @@ export function parseRoute(hash) {
   return { name: 'unknown' };
 }
 
-// 更新時間是本地 'YYYY-MM-DD HH:mm'，字串比較即可；新到舊，缺時間排最後
+// 先依難易度（易 → 普 → 難，沒設定當普），同難易度依更新時間新到舊、缺時間排最後
+// 更新時間是本地 'YYYY-MM-DD HH:mm'，字串比較即可
 export function sortSongs(songs) {
   return [...songs].sort((a, b) => {
+    const d = PRIORITIES.indexOf(songPriority(a)) - PRIORITIES.indexOf(songPriority(b));
+    if (d) return d;
     const x = a.updatedAt || '', y = b.updatedAt || '';
     return x < y ? 1 : x > y ? -1 : 0;
   });
@@ -143,6 +148,7 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
   }
 
   function renderList() {
+    closeMenu();
     renderSync();
     renderMsg();
     const canWrite = !!ctx.repo;
@@ -154,23 +160,133 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
     for (const s of sortSongs(songs)) {
       const li = el('li', 'song-item');
       const open = el('button', 'song-open', null, { type: 'button' });
+      const p = songPriority(s);
+      const name = el('span', 'song-name-row');
+      const dot = el('span', 'annot-dot song-prio', null, { title: `難易度：${PRIORITY_LABEL[p]}`, 'aria-label': `難易度${PRIORITY_LABEL[p]}`, role: 'img' });
+      dot.style.background = PRIORITY_COLOR[p];
+      name.append(dot, el('span', 'song-name', s.title || '（未命名）'));
       open.append(
-        el('span', 'song-name', s.title || '（未命名）'),
+        name,
         el('span', 'song-meta', [s.course, s.level ? `★${s.level}` : '', `${s.measureCount ?? 0} 小節`, s.updatedAt].filter(Boolean).join('　')),
       );
-      open.addEventListener('click', () => { location.hash = `#song-${s.id}`; });
-      li.append(open);
-      if (ctx.caps.downloads) {
-        const bx = button('匯出', '', { 'aria-label': `匯出「${s.title}」` });
-        bx.addEventListener('click', () => doExport(s));
-        li.append(bx);
+      const tags = normalizeTags(s.tags);
+      if (tags.length) {
+        const row = el('span', 'song-tags');
+        for (const t of tags) row.append(el('span', 'song-tag', t));
+        open.append(row);
       }
-      const bd = button('刪除', 'danger', { 'aria-label': `刪除「${s.title}」` });
-      bd.addEventListener('click', () => doDelete(s));
-      li.append(bd);
+      open.addEventListener('click', () => { location.hash = `#song-${s.id}`; });
+      const more = button('⋯', 'song-more', { 'aria-label': `「${s.title || '未命名'}」的更多動作`, 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
+      more.addEventListener('click', () => toggleMenu(more, s));
+      li.append(open, more);
       ul.append(li);
     }
     listHost.replaceChildren(ul);
+  }
+
+  // 每首歌的「⋯」選單：標籤與難易度、匯出、刪除
+  let menu = null, menuBtn = null;
+  function closeMenu() {
+    if (!menu) return;
+    menu.remove(); menu = null;
+    if (menuBtn) menuBtn.setAttribute('aria-expanded', 'false');
+    menuBtn = null;
+    document.removeEventListener('pointerdown', onMenuOutside, true);
+    document.removeEventListener('keydown', onMenuKey, true);
+  }
+  function onMenuOutside(e) { if (menu && !menu.contains(e.target) && e.target !== menuBtn) closeMenu(); }
+  function onMenuKey(e) {
+    if (e.key !== 'Escape') return;
+    e.preventDefault(); e.stopPropagation();
+    const b = menuBtn; closeMenu(); if (b) b.focus();
+  }
+  function toggleMenu(btn, s) {
+    const same = menuBtn === btn;
+    closeMenu();
+    if (same) return;
+    menu = el('div', 'menu', null, { role: 'menu' });
+    const item = (label, cls, fn) => {
+      const b = button(label, `menu-item ${cls}`.trim(), { role: 'menuitem' });
+      b.addEventListener('click', () => { closeMenu(); fn(); });
+      menu.append(b);
+    };
+    item('標籤與難易度', '', () => editInfo(s));
+    if (ctx.caps.downloads) item('匯出', '', () => doExport(s));
+    item('刪除', 'danger', () => doDelete(s));
+    wrap.append(menu);
+    const r = btn.getBoundingClientRect();
+    const h = menu.offsetHeight, vh = document.documentElement.clientHeight;
+    // 下方放不下就往上開
+    menu.style.top = `${r.bottom + 4 + h > vh ? Math.max(4, r.top - 4 - h) : r.bottom + 4}px`;
+    menu.style.right = `${Math.max(4, document.documentElement.clientWidth - r.right)}px`;
+    menuBtn = btn;
+    btn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', onMenuOutside, true);
+    document.addEventListener('keydown', onMenuKey, true);
+    menu.querySelector('.menu-item').focus();
+  }
+
+  // 標籤與難易度對話框：標籤從所有歌用過的裡面挑，也可以自己打新的
+  async function editInfo(s) {
+    let priority = songPriority(s);
+    const chosen = new Set(normalizeTags(s.tags));
+    const body = el('div', 'annot-form info-form');
+    const prioRow = el('div', 'annot-colors', null, { role: 'radiogroup', 'aria-label': '難易度' });
+    prioRow.append(el('span', 'annot-prio-k', '難易度'));
+    for (const p of PRIORITIES) {
+      const lab = el('label', 'annot-swatch annot-prio');
+      const inp = el('input', null, null, { type: 'radio', name: 'song-prio', value: p });
+      inp.checked = p === priority;
+      inp.addEventListener('change', () => { priority = p; });
+      const dot = el('span', 'annot-dot');
+      dot.style.background = PRIORITY_COLOR[p];
+      lab.append(inp, dot, el('span', null, PRIORITY_LABEL[p]));
+      prioRow.append(lab);
+    }
+    const tagHead = el('span', 'annot-prio-k', '標籤');
+    const chips = el('div', 'tag-chips', null, { role: 'group', 'aria-label': '標籤' });
+    const known = collectTags(songs);
+    for (const t of chosen) if (!known.includes(t)) known.push(t);
+    const renderChips = () => {
+      chips.replaceChildren(...known.map((t) => {
+        const on = chosen.has(t);
+        const c = el('button', `tag-chip${on ? ' on' : ''}`, t, { type: 'button', 'aria-pressed': String(on) });
+        c.addEventListener('click', () => {
+          if (chosen.has(t)) chosen.delete(t); else chosen.add(t);
+          c.classList.toggle('on', chosen.has(t)); c.setAttribute('aria-pressed', String(chosen.has(t)));
+        });
+        return c;
+      }));
+      if (!known.length) chips.append(el('span', 'panel-empty', '還沒有標籤，在下面輸入新增'));
+    };
+    renderChips();
+    const addRow = el('div', 'tag-add');
+    const input = el('input', 'annot-input', null, { type: 'text', 'aria-label': '新標籤', placeholder: '新標籤', maxlength: String(TAG_MAX) });
+    const bAdd = button('新增', '');
+    const add = () => {
+      const [t] = normalizeTags([input.value]);
+      input.value = '';
+      if (!t) return;
+      if (!known.includes(t)) known.push(t);
+      chosen.add(t);
+      renderChips();
+      input.focus();
+    };
+    bAdd.addEventListener('click', add);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(); } });
+    addRow.append(input, bAdd);
+    body.append(prioRow, tagHead, chips, addRow);
+    const ok = await openDialog({ title: s.title || '（未命名）', body, actions: [{ label: '取消', value: false }, { label: '儲存', value: true, primary: true }] });
+    if (!ok || !alive) return;
+    // 輸入框裡打了字但沒按新增，也算進去
+    const pending = normalizeTags([input.value]);
+    const tags = [...known.filter((t) => chosen.has(t)), ...pending];
+    try {
+      const meta = await ctx.repo.setSongInfo(s.id, { tags, priority });
+      songs = songs.map((x) => (x.id === s.id ? meta : x));
+      say('');
+    } catch (e) { say(`儲存失敗：${e && e.message ? e.message : e}`, 'error'); }
+    if (alive) renderList();
   }
 
   async function load() {
@@ -233,6 +349,6 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
   load();
   return {
     refresh() { if (!alive) return; renderList(); if (songs === null) load(); },
-    destroy() { alive = false; root.replaceChildren(); },
+    destroy() { alive = false; closeMenu(); root.replaceChildren(); },
   };
 }

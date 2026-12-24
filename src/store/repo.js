@@ -1,4 +1,5 @@
 import { localStamp } from '../model/chart.js';
+import { applySongInfo } from '../model/songInfo.js';
 
 const COLLS = { songs: 'songs', charts: 'charts', marks: 'marks', prefs: 'prefs' };
 const clone = (x) => structuredClone(x);
@@ -27,6 +28,14 @@ export function memoryBackend(seed = {}) {
   };
 }
 
+function songMeta(c) {
+  const meta = {
+    id: c.id, title: c.title, course: c.course, level: c.level,
+    measureCount: c.measures.length, updatedAt: c.updatedAt,
+  };
+  return applySongInfo(meta, c);
+}
+
 export function createRepo(backend) {
   const byUpdated = (a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
   return {
@@ -34,13 +43,19 @@ export function createRepo(backend) {
     getChart(id) { return backend.get(COLLS.charts, id); },
     async saveChart(chart) {
       const saved = { ...chart, updatedAt: localStamp() };
-      const meta = {
-        id: saved.id, title: saved.title, course: saved.course, level: saved.level,
-        measureCount: saved.measures.length, updatedAt: saved.updatedAt,
-      };
       await backend.put(COLLS.charts, saved.id, saved);
-      await backend.put(COLLS.songs, saved.id, meta);
+      await backend.put(COLLS.songs, saved.id, songMeta(saved));
       return saved;
+    },
+    // 改標籤與難易度：不動更新時間（清單順序不跳），回傳新的 meta
+    async setSongInfo(id, info) {
+      const chart = await backend.get(COLLS.charts, id);
+      if (!chart) throw new Error('找不到這首歌');
+      const saved = applySongInfo(chart, info);
+      const meta = songMeta(saved);
+      await backend.put(COLLS.charts, id, saved);
+      await backend.put(COLLS.songs, id, meta);
+      return meta;
     },
     async deleteSong(id) {
       const marks = await backend.where(COLLS.marks, 'songId', id);

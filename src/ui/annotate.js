@@ -114,10 +114,10 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     const body = el('div', 'annot-form');
     let span = existing || init, moved = false;
     const nudger = spanNudger(tl, span, (r) => { span = r; moved = true; preview(r); });
-    // 優先度（顏色跟著優先度）
-    const prioRow = el('div', 'annot-colors', null, { role: 'radiogroup', 'aria-label': '優先度' });
+    // 難易度（顏色跟著難易度）
+    const prioRow = el('div', 'annot-colors', null, { role: 'radiogroup', 'aria-label': '難易度' });
     let priority = existing ? priorityOf(existing) : 'mid';
-    prioRow.append(el('span', 'annot-prio-k', '優先度'));
+    prioRow.append(el('span', 'annot-prio-k', '難易度'));
     for (const p of PRIORITIES) {
       const lab = el('label', 'annot-swatch annot-prio');
       const inp = el('input', null, null, { type: 'radio', name: 'annot-prio', value: p });

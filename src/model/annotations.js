@@ -1,9 +1,10 @@
 import { newId, localStamp, getNote, TPB } from './chart.js';
 import { measureAtTick } from './timing.js';
 
-// 範圍標記的優先度，顏色由優先度決定（舊資料沒有 priority 的一律當「中」，舊的 color 欄位不再使用）
-export const PRIORITIES = ['high', 'mid', 'low'];
-export const PRIORITY_LABEL = { high: '高', mid: '中', low: '低' };
+// 範圍標記的難易度，顏色由難易度決定（舊資料沒有 priority 的一律當「普」，舊的 color 欄位不再使用）
+// 順序＝畫面上的選項順序與練習段排序：易 → 普 → 難
+export const PRIORITIES = ['low', 'mid', 'high'];
+export const PRIORITY_LABEL = { high: '難', mid: '普', low: '易' };
 export const PRIORITY_COLOR = { high: '#c62828', mid: '#ff8a00', low: '#2fbf71' };
 export const priorityOf = (k) => (PRIORITIES.includes(k && k.priority) ? k.priority : 'mid');
 export const rangeColor = (k) => PRIORITY_COLOR[priorityOf(k)];
@@ -230,7 +231,7 @@ export function practicePreview(chart, r) {
   return { start: lo, len: hi - lo, items };
 }
 
-// 練習段排序：優先度高的在前，同優先度依譜面位置（不改動原陣列）
+// 練習段排序：易 → 普 → 難，同難易度依譜面位置（不改動原陣列）
 export function sortPractice(ranges) {
   return [...ranges]
     .sort((a, b) => PRIORITIES.indexOf(priorityOf(a)) - PRIORITIES.indexOf(priorityOf(b)) || a.m0 - b.m0 || (a.t0 || 0) - (b.t0 || 0));
