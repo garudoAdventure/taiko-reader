@@ -15,17 +15,6 @@
 //   HS 小字         (27,64)            → 255,0,0；BPM 小字 (27,68) → 0,0,255
 // 抗鋸齒存在，因此以容差分類，不做精確比對。
 
-export const COLORS = {
-  bg: [204, 204, 204],
-  laneDark: [128, 128, 128],
-  bar: [255, 255, 255],
-  don: [255, 66, 66],
-  ka: [67, 200, 255],
-  roll: [255, 239, 67],
-  balloon: [255, 191, 67],
-  gogo: [255, 192, 192],
-};
-
 const near = (v, t, tol) => Math.abs(v - t) <= tol;
 
 export function classify(r, g, b) {

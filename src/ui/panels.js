@@ -1,46 +1,5 @@
-import { computeStats } from '../model/stats.js';
-import { clampRanges, filterPractice, rangeLabel, STATUSES, summarizeLogs, historyOf, isRetractable } from '../model/annotations.js';
-
-export const TABS = [
-  { id: 'practice', label: '練習段' },
-  { id: 'notes', label: '筆記' },
-  { id: 'stats', label: '統計' },
-];
-
-export function formatDuration(sec) {
-  const s = Math.max(0, Math.round(sec || 0));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
-const fmtBpm = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
-
-function statRow(label, value) {
-  const row = document.createElement('div');
-  row.className = 'stat';
-  const k = document.createElement('span');
-  k.className = 'stat-k';
-  k.textContent = label;
-  const v = document.createElement('b');
-  v.className = 'stat-v';
-  v.textContent = value;
-  row.append(k, v);
-  return row;
-}
-
-function renderStats(el, chart) {
-  const s = computeStats(chart);
-  const grid = document.createElement('div');
-  grid.className = 'stats';
-  grid.append(
-    statRow('總音符', String(s.total)),
-    statRow('咚', `${s.don}（${Math.round(s.donRatio * 100)}%）`),
-    statRow('咔', `${s.ka}（${s.total ? 100 - Math.round(s.donRatio * 100) : 0}%）`),
-    statRow('最長連段', s.longest.count ? `${s.longest.count} 連（第 ${s.longest.startMeasure} 小節起）` : '—'),
-    statRow('BPM', s.bpmMin === s.bpmMax ? fmtBpm(s.bpmMin) : `${fmtBpm(s.bpmMin)}–${fmtBpm(s.bpmMax)}`),
-    statRow('演奏時間', formatDuration(s.duration)),
-  );
-  el.replaceChildren(grid);
-}
+import { TPB } from '../model/chart.js';
+import { clampRanges, sortPractice, rangeLabel, STATUSES, STATUS_LABEL, practicePreview, rangeColor, PRIORITIES, PRIORITY_LABEL, PRIORITY_COLOR, priorityOf } from '../model/annotations.js';
 
 function placeholder(el, text) {
   const p = document.createElement('p');
@@ -59,103 +18,162 @@ function rowBtn(label, cls, aria, onClick) {
   return b;
 }
 
-// 筆記分頁：小節筆記＋範圍標記，依小節排序；超出譜面的只能刪除
-export function noteItems(marks, measureCount) {
-  const items = [];
-  for (const k of clampRanges(marks.filter((x) => x.kind === 'range'), measureCount)) items.push({ mark: k, m: k.m0, out: k.outOfRange });
-  for (const k of marks) if (k.kind === 'mnote') items.push({ mark: k, m: k.m, out: k.m >= measureCount });
-  return items.sort((a, b) => a.m - b.m || (a.mark.kind === 'range' ? -1 : 1));
-}
-
-function renderNotes(el, ctx) {
-  const n = ctx.chart ? ctx.chart.measures.length : 0;
-  const items = noteItems(ctx.marks || [], n);
-  if (!items.length) { placeholder(el, '還沒有筆記。點小節號碼寫筆記，在號碼列拖曳（手機：長按）選範圍。'); return; }
-  const ul = document.createElement('ul');
-  ul.className = 'note-list';
-  for (const { mark: k, out } of items) {
-    const li = document.createElement('li');
-    li.className = `note-item${out ? ' out' : ''}`;
-    const isRange = k.kind === 'range';
-    const where = isRange ? rangeLabel(k, ctx.chart) : `第 ${k.m + 1} 小節`;
-    const main = document.createElement('button');
-    main.type = 'button';
-    main.className = 'note-main';
-    main.disabled = out;
-    if (isRange) {
-      const dot = document.createElement('span');
-      dot.className = 'annot-dot';
-      dot.style.background = k.color;
-      main.append(dot);
-    }
-    const w = document.createElement('b');
-    w.textContent = where;
-    main.append(w);
-    if (isRange && k.practice) { const t = document.createElement('span'); t.className = 'note-tag'; t.textContent = '練習段'; main.append(t); }
-    if (out) { const t = document.createElement('span'); t.className = 'note-tag warn'; t.textContent = '超出譜面'; main.append(t); }
-    const txt = document.createElement('span');
-    txt.className = 'note-text';
-    txt.textContent = k.text || '';
-    main.append(txt);
-    main.addEventListener('click', () => ctx.onJump && ctx.onJump(isRange ? k.m0 : k.m));
-    li.append(main);
-    if (!out) li.append(rowBtn('編輯', '', `編輯${where}`, () => (isRange ? ctx.onEditRange(k.id) : ctx.onEditNote(k.m))));
-    li.append(rowBtn('刪除', '', `刪除${where}`, () => ctx.onDelete(k.id)));
-    ul.append(li);
-  }
-  el.replaceChildren(ul);
-}
-
-export const STATUS_LABEL = { todo: '待練', doing: '練習中', done: '已熟練' };
-const FILTERS = [['all', '全部'], ...STATUSES.map((s) => [s, STATUS_LABEL[s]])];
 
 
 const div = (cls, text) => { const d = document.createElement('div'); d.className = cls; if (text != null) d.textContent = text; return d; };
 
-// 練習段分頁。ctx.practice＝{ filter, expanded:Set, recent:Map(可撤銷的紀錄 id→時間), }
+// 練習段預覽：照譜面位置排的紅藍點，大音符大一點，長條照實際長度，小節之間一條細線。
+// 間距跟長帶一樣：xOf(絕對 tick) 回傳長帶上的位置（以 HS 1 的拍數計），會隨 HS 改變。
+// 放不下的部分由 CSS 在右邊淡出
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const PV = { h: 24, beat: 25, r: 3.9, R: 6 }; // beat：HS 1 時每拍幾 px；音符直徑對間距的比例跟長帶 100% 時一樣
+const SPAN_FILL = { roll: 'var(--roll)', bigroll: 'var(--roll)', balloon: 'var(--balloon)' };
+const evenBeats = (tick) => tick / TPB;
+export function previewSvg({ start, len, items }, xOf = evenBeats) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  const add = (tag, attrs) => { const e = document.createElementNS(SVG_NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); svg.append(e); };
+  const x0 = xOf(start);
+  const cy = PV.h / 2, X = (x) => PV.R + (xOf(start + x) - x0) * PV.beat;
+  for (const it of items) if (it.kind === 'bar') add('rect', { x: X(it.x) - 0.75, y: cy - 9, width: 1.5, height: 18, fill: 'var(--mute)', 'fill-opacity': 0.5 });
+  for (const it of items) if (it.kind === 'span') {
+    const r = it.type === 'bigroll' ? PV.R : PV.r, xs = X(it.x);
+    add('rect', { x: xs - r, y: cy - r, width: X(it.x + it.len) - xs + r * 2, height: r * 2, rx: r, fill: SPAN_FILL[it.type] || 'var(--roll)', stroke: '#111', 'stroke-width': 0.75 });
+  }
+  // 跟長帶一樣：大音符先畫；同大小由後往前畫，前面的音符在上面
+  const notes = items.filter((it) => it.kind === 'note');
+  const isBig = (t) => t === 'D' || t === 'K';
+  for (const big of [true, false]) for (let i = notes.length - 1; i >= 0; i--) {
+    const it = notes[i];
+    if (isBig(it.type) !== big) continue;
+    add('circle', { cx: X(it.x), cy, r: big ? PV.R : PV.r, fill: it.type === 'k' || it.type === 'K' ? 'var(--ka)' : 'var(--don)', stroke: '#111', 'stroke-width': 0.75 });
+  }
+  const w = Math.max(1, Math.ceil(X(len) + PV.R));
+  svg.setAttribute('width', w); svg.setAttribute('height', PV.h); svg.setAttribute('viewBox', `0 0 ${w} ${PV.h}`);
+  svg.setAttribute('aria-hidden', 'true');
+  return svg;
+}
+
+// 優先度選單（點圓圈跳出）：高／中／低
+function prioMenu(k, ctx, close) {
+  const menu = document.createElement('div');
+  menu.className = 'prac-prio-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', '優先度');
+  const cur = priorityOf(k);
+  for (const p of PRIORITIES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `prac-prio-opt${p === cur ? ' on' : ''}`;
+    b.setAttribute('role', 'menuitemradio');
+    b.setAttribute('aria-checked', String(p === cur));
+    const d = document.createElement('span'); d.className = 'annot-dot'; d.style.background = PRIORITY_COLOR[p];
+    b.append(d, document.createTextNode(PRIORITY_LABEL[p]));
+    b.addEventListener('click', () => { close(); if (p !== cur && ctx.onPriority) ctx.onPriority(k.id, p); });
+    menu.append(b);
+  }
+  menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+  return menu;
+}
+
+// 改名：名稱換成輸入框，Enter／離開欄位＝存，Esc＝取消
+function renameInput(k, ctx, done) {
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.className = 'annot-input prac-rename';
+  inp.maxLength = 40;
+  inp.value = k.text || '';
+  inp.placeholder = rangeLabel(k, ctx.chart);
+  inp.setAttribute('aria-label', '練習段名稱');
+  let finished = false;
+  const finish = (save) => {
+    if (finished) return;
+    finished = true;
+    done();
+    const v = inp.value.trim();
+    if (save && v !== (k.text || '') && ctx.onRename) ctx.onRename(k.id, v);
+  };
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  inp.addEventListener('blur', () => finish(true));
+  return inp;
+}
+
+// 練習段面板。ctx.practice＝{ prioOpen（開著優先度選單的 id）, renaming（正在改名的 id）, offMenu }
 function renderPractice(el, ctx) {
   const ui = ctx.practice;
+  if (ui.offMenu) { ui.offMenu(); ui.offMenu = null; }
+  let focusAfter = null;
   const n = ctx.chart ? ctx.chart.measures.length : 0;
-  const all = clampRanges((ctx.marks || []).filter((x) => x.kind === 'range' && x.practice), n);
-  const bar = document.createElement('div');
-  bar.className = 'prac-filter';
-  bar.setAttribute('role', 'group');
-  bar.setAttribute('aria-label', '篩選狀態');
-  for (const [id, label] of FILTERS) {
-    const b = rowBtn(label, `seg-btn${ui.filter === id ? ' on' : ''}`, null, () => { ui.filter = id; ctx.rerender(); });
-    b.setAttribute('aria-pressed', String(ui.filter === id));
-    bar.append(b);
-  }
-  const list = filterPractice(all, ui.filter).map((r) => all.find((x) => x.id === r.id));
-  if (!all.length) { const p = document.createElement('p'); p.className = 'panel-empty'; p.textContent = '還沒有練習段。選取小節範圍時勾選「設為練習段」。'; el.replaceChildren(bar, p); return; }
-  if (!list.length) { const p = document.createElement('p'); p.className = 'panel-empty'; p.textContent = '這個狀態下沒有練習段。'; el.replaceChildren(bar, p); return; }
+  const all = clampRanges((ctx.marks || []).filter((x) => x.kind === 'range'), n);
+  if (!all.length) { placeholder(el, '還沒有練習段。按上方「編輯」，選「練習段」後在長帶上拖曳選取範圍。'); return; }
+  const list = sortPractice(all);
   const ul = document.createElement('ul');
   ul.className = 'note-list prac-list';
-  const logs = ctx.logs || [];
   for (const k of list) {
     const out = k.outOfRange;
     const status = STATUSES.includes(k.status) ? k.status : 'todo';
-    const sum = summarizeLogs(logs, k.id);
-    const hist = historyOf(logs, k.id);
-    const open = ui.expanded.has(k.id);
     const li = document.createElement('li');
     li.className = `note-item prac-item${out ? ' out' : ''}`;
     const head = document.createElement('div');
     head.className = 'prac-head';
-    const main = document.createElement('button');
-    main.type = 'button';
-    main.className = 'note-main';
-    main.disabled = out;
-    const dot = document.createElement('span'); dot.className = 'annot-dot'; dot.style.background = k.color; main.append(dot);
-    // 只顯示名稱；舊的沒有名稱的練習段才退回顯示位置
-    const w = document.createElement('b'); w.className = 'prac-name'; w.textContent = k.text || rangeLabel(k, ctx.chart); main.append(w);
-    if (out) { const t = document.createElement('span'); t.className = 'note-tag warn'; t.textContent = '超出譜面'; main.append(t); }
-    const txt = document.createElement('span'); txt.className = 'note-text'; main.append(txt);
-    main.addEventListener('click', () => ctx.onJump && ctx.onJump(k.m0));
-    const stat = document.createElement('span');
-    stat.className = 'prac-sum';
-    stat.textContent = sum.count ? `${sum.count} 次・上次${sum.last.ok ? '可' : '不可'}` : '尚未練習';
-    head.append(main, stat);
+    const nameText = k.text || rangeLabel(k, ctx.chart);
+
+    // 圓圈＝優先度，點了跳出選單
+    const prio = document.createElement('button');
+    prio.type = 'button';
+    prio.className = 'prac-prio';
+    prio.setAttribute('aria-label', `${nameText}優先度：${PRIORITY_LABEL[priorityOf(k)]}，按下變更`);
+    prio.setAttribute('aria-haspopup', 'menu');
+    const open = ui.prioOpen === k.id;
+    prio.setAttribute('aria-expanded', String(open));
+    const dot = document.createElement('span'); dot.className = 'annot-dot'; dot.style.background = rangeColor(k); prio.append(dot);
+    prio.addEventListener('click', () => { ui.prioOpen = open ? null : k.id; ui.renaming = null; ctx.rerender(); });
+    head.append(prio);
+    if (open) {
+      const close = () => { ui.prioOpen = null; ctx.rerender(); };
+      const menu = prioMenu(k, ctx, close);
+      head.append(menu);
+      focusAfter = menu.querySelector('.on') || menu.firstChild;
+      // 點選單以外的地方就關掉
+      const onDown = (e) => { if (!menu.contains(e.target) && !prio.contains(e.target)) close(); };
+      document.addEventListener('pointerdown', onDown, true);
+      ui.offMenu = () => document.removeEventListener('pointerdown', onDown, true);
+    }
+
+    // 名稱：點了直接改名（沒有名稱的舊練習段顯示位置）
+    if (ui.renaming === k.id) {
+      const inp = renameInput(k, ctx, () => { ui.renaming = null; ctx.rerender(); });
+      head.append(inp);
+      focusAfter = inp;
+    } else {
+      const name = document.createElement('button');
+      name.type = 'button';
+      name.className = 'prac-name';
+      name.textContent = nameText;
+      name.setAttribute('aria-label', `${nameText}，按下改名`);
+      name.addEventListener('click', () => { ui.renaming = k.id; ui.prioOpen = null; ctx.rerender(); });
+      head.append(name);
+    }
+    if (out) { const t = document.createElement('span'); t.className = 'note-tag'; t.textContent = '超出譜面'; head.append(t); }
+
+    // 預覽：點了跳到這一段
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'prac-pv';
+    jump.disabled = out;
+    jump.setAttribute('aria-label', `跳到${nameText}`);
+    const preview = practicePreview(ctx.chart, k);
+    if (preview) jump.append(previewSvg(preview, ctx.previewX));
+    jump.addEventListener('click', () => ctx.onJump && ctx.onJump(k));
+    head.append(jump);
+
+    // ⋯：開完整的編輯視窗（微調範圍、刪除）
+    if (!out && ctx.onEditRange) {
+      const more = rowBtn('⋯', 'prac-more', `${nameText}更多設定（範圍、刪除）`, () => ctx.onEditRange(k.id));
+      head.append(more);
+    }
 
     const act = document.createElement('div');
     act.className = 'prac-actions';
@@ -169,66 +187,14 @@ function renderPractice(el, ctx) {
       seg.append(b);
     }
     act.append(seg);
-    if (!out) {
-      act.append(rowBtn('可', 'prac-ok', `${rangeLabel(k, ctx.chart)}記錄：可`, () => ctx.onLog(k.id, true)));
-      act.append(rowBtn('不可', 'prac-ng', `${rangeLabel(k, ctx.chart)}記錄：不可`, () => ctx.onLog(k.id, false)));
-    }
-    // 「已記錄」與「撤銷」在整個撤銷視窗內一起顯示（以紀錄時間判斷）
-    const now = Date.now();
-    const fresh = [...ui.recent.entries()].filter(([, e]) => e.rangeId === k.id && isRetractable(e.addedAt, now)).sort((a, b) => b[1].addedAt - a[1].addedAt)[0];
-    if (fresh) {
-      const f = document.createElement('span'); f.className = 'prac-flash'; f.setAttribute('role', 'status'); f.textContent = '已記錄'; act.append(f);
-      const u = rowBtn('撤銷', 'prac-undo', `${rangeLabel(k, ctx.chart)}撤銷剛記錄的結果`, () => ctx.onRetract(fresh[0]));
-      u.disabled = !fresh[1].saved;
-      act.append(u);
-    }
-    const tg = rowBtn(open ? '收起' : `歷史（${sum.count}）`, '', `${open ? '收起' : '展開'}${rangeLabel(k, ctx.chart)}歷史`, () => {
-      if (open) ui.expanded.delete(k.id); else ui.expanded.add(k.id);
-      ctx.rerender();
-    });
-    tg.setAttribute('aria-expanded', String(open));
-    act.append(tg);
-    if (!out && ctx.onEditRange) act.append(rowBtn('編輯', '', `編輯${k.text || rangeLabel(k, ctx.chart)}`, () => ctx.onEditRange(k.id)));
     li.append(head, act);
-
-    if (open) {
-      const box = document.createElement('div');
-      box.className = 'prac-detail';
-      const memo = document.createElement('textarea');
-      memo.className = 'annot-text prac-memo';
-      memo.rows = 2;
-      memo.setAttribute('aria-label', `${rangeLabel(k, ctx.chart)}備註（附在最新一筆）`);
-      if (hist.length) {
-        memo.placeholder = '備註（附在最新一筆）';
-        memo.value = hist[0].memo || '';
-        memo.addEventListener('change', () => ctx.onMemo(hist[0].id, memo.value.trim()));
-        memo.addEventListener('blur', () => ctx.later(ctx.rerender, 300));
-      } else { memo.placeholder = '先記錄一次才能寫備註'; memo.disabled = true; }
-      box.append(memo);
-      const hl = document.createElement('ul');
-      hl.className = 'prac-hist';
-      for (const l of hist) {
-        const row = document.createElement('li');
-        const res = document.createElement('b'); res.className = l.ok ? 'ok' : 'ng'; res.textContent = l.ok ? '可' : '不可';
-        const at = document.createElement('span'); at.textContent = l.at;
-        row.append(res, at);
-        if (l.memo) { const m = document.createElement('span'); m.className = 'prac-memo-text'; m.textContent = l.memo; row.append(m); }
-        hl.append(row);
-      }
-      if (!hist.length) { const e = document.createElement('li'); e.className = 'panel-empty'; e.textContent = '還沒有紀錄'; hl.append(e); }
-      box.append(hl);
-      li.append(box);
-    }
     ul.append(li);
   }
-  el.replaceChildren(bar, ul);
+  el.replaceChildren(ul);
+  if (focusAfter) focusAfter.focus();
 }
 
-export function renderPanel(el, tab, ctx) {
-  if (tab === 'stats') {
-    if (ctx && ctx.chart) renderStats(el, ctx.chart);
-    else placeholder(el, '沒有譜面資料。');
-  } else if (tab === 'notes') renderNotes(el, ctx || {});
-  else if (ctx && ctx.practice) renderPractice(el, ctx);
+export function renderPanel(el, ctx) {
+  if (ctx && ctx.practice) renderPractice(el, ctx);
   else placeholder(el, '沒有譜面資料。');
 }

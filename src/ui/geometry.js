@@ -3,16 +3,12 @@ import { measureAtTick, tickAtX, xAt, absTick } from '../model/timing.js';
 
 export const STRIP = { height: 116, numberRow: [0, 18], lane: [20, 92], handRow: [96, 112], countRow: [112, 128], noteR: 14, bigR: 20, pad: 16 };
 
-// 長條實際高度：手順列、數字標記列、範圍標籤列各自需要時才留；
+// 長條實際高度：手順列永遠顯示；數字標記列、範圍標籤列各自需要時才留。
 // 數字列緊接在手順下面，範圍標籤永遠排在最下面，避免重疊
-export const STRIP_COMPACT = 98;
 export const RANGE_ROW = 18;
 export const COUNT_ROW = 16;
-export function stripHeight(showHands, hasRanges, hasCounts = false) {
-  let h = showHands || hasRanges || hasCounts ? STRIP.height : STRIP_COMPACT;
-  if (hasCounts) h += COUNT_ROW;
-  if (hasRanges && (showHands || hasCounts)) h += RANGE_ROW;
-  return h;
+export function stripHeight(hasRanges, hasCounts = false) {
+  return STRIP.height + (hasCounts ? COUNT_ROW : 0) + (hasRanges ? RANGE_ROW : 0);
 }
 
 const MIN_HIT = 22;

@@ -54,7 +54,7 @@ test('不合法的標記不崩潰，合法的會畫出', () => {
     { kind: 'mnote', m: 2, text: 'ok' },
   ];
   const ctx = run({ marks });
-  assert.ok(ctx.texts.includes('超出') && ctx.texts.includes('練習中'));
+  assert.ok(ctx.texts.includes('超出') && ctx.texts.includes('穩定中'));
   assert.ok(!ctx.texts.includes('反向') && !ctx.texts.includes('遠方'));
   assert.ok(ctx.texts.includes('R') && ctx.texts.includes('註'));
 });

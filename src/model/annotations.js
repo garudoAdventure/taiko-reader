@@ -1,8 +1,14 @@
 import { newId, localStamp, getNote, TPB } from './chart.js';
 import { measureAtTick } from './timing.js';
 
-export const RANGE_COLORS = ['#9b7bff', '#ff8a00', '#2fbf71', '#3fa7ff', '#ff5fa2'];
+// 範圍標記的優先度，顏色由優先度決定（舊資料沒有 priority 的一律當「中」，舊的 color 欄位不再使用）
+export const PRIORITIES = ['high', 'mid', 'low'];
+export const PRIORITY_LABEL = { high: '高', mid: '中', low: '低' };
+export const PRIORITY_COLOR = { high: '#c62828', mid: '#ff8a00', low: '#2fbf71' };
+export const priorityOf = (k) => (PRIORITIES.includes(k && k.priority) ? k.priority : 'mid');
+export const rangeColor = (k) => PRIORITY_COLOR[priorityOf(k)];
 export const STATUSES = ['todo', 'doing', 'done'];
+export const STATUS_LABEL = { todo: '生疏', doing: '穩定中', done: '已熟練' };
 
 export function makeMeasureNote(songId, m, text) {
   return { id: newId(), songId, kind: 'mnote', m, text, updatedAt: localStamp() };
@@ -10,11 +16,12 @@ export function makeMeasureNote(songId, m, text) {
 
 // 範圍：m0／m1 是涵蓋到的小節；t0／t1（選填）是起點與終點在小節內的 tick，終點不含。
 // 沒有 t0／t1 的舊資料＝整小節（t0＝0、t1＝m1 小節長度）。
-export function makeRange(songId, a, b, { color, text = '', practice = false, t0, t1 } = {}) {
+// practice 一律為 true（範圍標記都是練習段；欄位留著給還沒更新的舊版看）
+export function makeRange(songId, a, b, { priority = 'mid', text = '', t0, t1 } = {}) {
   const r = {
     id: newId(), songId, kind: 'range',
     m0: Math.min(a, b), m1: Math.max(a, b),
-    color, text, practice, status: 'todo', updatedAt: localStamp(),
+    priority: PRIORITIES.includes(priority) ? priority : 'mid', text, practice: true, status: 'todo', updatedAt: localStamp(),
   };
   if (Number.isInteger(t0) && Number.isInteger(t1)) { r.t0 = t0; r.t1 = t1; }
   return r;
@@ -192,46 +199,39 @@ export function clampRanges(ranges, measureCount) {
   return ranges.map((r) => ({ ...r, outOfRange: r.m0 >= measureCount || r.m1 >= measureCount }));
 }
 
-export function filterPractice(ranges, status) {
-  return ranges
-    .filter((r) => r.practice && (status === 'all' || r.status === status))
-    .sort((a, b) => a.m0 - b.m0 || (a.t0 || 0) - (b.t0 || 0));
-}
-
-export function makeLog(songId, rangeId, ok, memo = '') {
-  return { id: newId(), songId, rangeId, at: localStamp(), ts: Date.now(), ok, memo };
-}
-
-// 新到舊的比較：兩筆都有 ts 就比 ts，否則比 at（分鐘精度）；回傳 >0 代表 a 比 b 舊
-function olderThan(a, b) {
-  if (typeof a.ts === 'number' && typeof b.ts === 'number' && a.ts !== b.ts) return b.ts - a.ts;
-  return a.at < b.at ? 1 : a.at > b.at ? -1 : 0;
-}
-
-export function summarizeLogs(logs, rangeId) {
-  let count = 0;
-  let okCount = 0;
-  let last = null;
-  for (const l of logs) {
-    if (l.rangeId !== rangeId) continue;
-    count++;
-    if (l.ok) okCount++;
-    if (!last || olderThan(l, last) <= 0) last = l;
+// 練習段預覽：範圍內的音符、長條（連打／氣球）與小節線，位置以 tick 計、從範圍起點算起
+// 回傳 { start（範圍起點的絕對 tick）, len, items }；items：{ kind: 'note', type, x } / { kind: 'span', type, x, len } / { kind: 'bar', x }
+// 範圍規則同 rangeSpan：沒有 t0／t1 就是整小節；終點超出譜面截到最後一小節結尾；起點不在譜面內回 null
+export function practicePreview(chart, r) {
+  const ms = (chart && chart.measures) || [];
+  const n = ms.length;
+  if (!(r.m0 >= 0) || r.m0 >= n || !(r.m1 >= r.m0)) return null;
+  const len = (m) => ms[m].beats * TPB;
+  const start = [];
+  for (let m = 0, acc = 0; m < n; m++) { start.push(acc); acc += len(m); }
+  const abs = (m, t) => start[m] + t;
+  const m1 = Math.min(r.m1, n - 1);
+  const lo = abs(r.m0, Number.isInteger(r.t0) ? r.t0 : 0);
+  const hi = abs(m1, r.m1 >= n || !Number.isInteger(r.t1) ? len(m1) : r.t1);
+  const items = [];
+  for (let m = r.m0; m <= m1; m++) {
+    if (m > r.m0) items.push({ kind: 'bar', x: start[m] - lo });
+    for (const x of [...(ms[m].notes || [])].sort((a, b) => a.t - b.t)) {
+      const k = abs(m, x.t);
+      if (k >= lo && k < hi) items.push({ kind: 'note', type: x.type, x: k - lo });
+    }
   }
-  return { count, okCount, last };
+  // 長條只要跟範圍有重疊就畫，超出範圍的部分截掉
+  for (const sp of chart.spans || []) {
+    if (!ms[sp.m0] || !ms[sp.m1]) continue;
+    const s0 = Math.max(abs(sp.m0, sp.t0), lo), s1 = Math.min(abs(sp.m1, sp.t1), hi);
+    if (s1 > s0 || (s0 === s1 && s0 >= lo && s0 < hi)) items.push({ kind: 'span', type: sp.type, x: s0 - lo, len: s1 - s0 });
+  }
+  return { start: lo, len: hi - lo, items };
 }
 
-// 某一段的練習歷史，新到舊；同一分鐘且沒有 ts 的以陣列中較後面者為新
-export function historyOf(logs, rangeId) {
-  return logs
-    .map((l, i) => ({ l, i }))
-    .filter(({ l }) => l.rangeId === rangeId)
-    .sort((a, b) => olderThan(a.l, b.l) || b.i - a.i)
-    .map(({ l }) => l);
-}
-
-// 剛記錄的紀錄在這段時間內可以撤銷
-export const RETRACT_MS = 5000;
-export function isRetractable(addedAtMs, nowMs, windowMs = RETRACT_MS) {
-  return nowMs - addedAtMs >= 0 && nowMs - addedAtMs < windowMs;
+// 練習段排序：優先度高的在前，同優先度依譜面位置（不改動原陣列）
+export function sortPractice(ranges) {
+  return [...ranges]
+    .sort((a, b) => PRIORITIES.indexOf(priorityOf(a)) - PRIORITIES.indexOf(priorityOf(b)) || a.m0 - b.m0 || (a.t0 || 0) - (b.t0 || 0));
 }

@@ -1,14 +1,13 @@
 import { TPB } from '../model/chart.js';
 import { absTick, tickAtX, xAt } from '../model/timing.js';
 import { STRIP, stripHeight, hitTest, visibleMeasures } from './geometry.js';
-import { rangeSpan, rangeFromTicks, rangeLabel, dividerAt, dividerTick, countFromTicks } from '../model/annotations.js';
+import { rangeSpan, rangeFromTicks, rangeLabel, dividerAt, dividerTick, countFromTicks, STATUS_LABEL, rangeColor } from '../model/annotations.js';
 
 const DEFAULT_COLORS = {
   bg: '#cfcfcf', lane: '#5d5d5d', lane2: '#4a4a4a', don: '#e8432f', ka: '#3fb6d6',
   roll: '#f3d23a', balloon: '#f5a623', gogo: '#f6c3c3', prac: '#ff8a00', acc: '#d8352a',
   ink: '#1b1b1d',
 };
-const STATUS_LABEL = { todo: '待練', doing: '練習中', done: '已熟練' };
 const isBig = (type) => type === 'D' || type === 'K';
 const laneMid = (STRIP.lane[0] + STRIP.lane[1]) / 2;
 export const JUDGE_AT = 0.12; // 判定線位置（可視寬度比例）
@@ -80,8 +79,8 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
   for (const k of ranges) {
     if (!spans.has(k)) continue;
     const { xs, xe } = spans.get(k);
-    ctx.fillStyle = withAlpha(k.color, 0.22); ctx.fillRect(xs, STRIP.numberRow[1], xe - xs, height - STRIP.numberRow[1]);
-    ctx.fillStyle = k.color; ctx.fillRect(xs, height - 4, xe - xs, 4);
+    ctx.fillStyle = withAlpha(rangeColor(k), 0.22); ctx.fillRect(xs, STRIP.numberRow[1], xe - xs, height - STRIP.numberRow[1]);
+    ctx.fillStyle = rangeColor(k); ctx.fillRect(xs, height - 4, xe - xs, 4);
   }
 
   // 小節線、拍線、號碼
@@ -187,18 +186,15 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
     if (!spans.has(k)) continue;
     const { xs, xe } = spans.get(k), ty = height - 12;
     ctx.font = `600 11px ${FONT}`; ctx.fillStyle = c.ink;
-    const tx = xs + 8;
-    if (k.practice) {
-      // 練習段：外框只框深灰軌道，狀態標籤貼在框的左上角
-      ctx.strokeStyle = c.prac; ctx.lineWidth = 3; ctx.strokeRect(xs + 1.5, ly0 + 1.5, xe - xs - 3, lh - 3);
-      const st = STATUS_LABEL[k.status] || '';
-      if (st) {
-        ctx.font = `700 10px ${FONT}`; const w = ctx.measureText(st).width + 10;
-        ctx.fillStyle = c.prac; ctx.beginPath(); rrect(ctx, xs + 3, ly0 + 3, w, 15, 4); ctx.fill();
-        ctx.fillStyle = '#fff'; ctx.fillText(st, xs + 8, ly0 + 10.5);
-      }
+    // 練習段（範圍標記都是）：外框只框深灰軌道，狀態標籤貼在框的左上角
+    ctx.strokeStyle = c.prac; ctx.lineWidth = 3; ctx.strokeRect(xs + 1.5, ly0 + 1.5, xe - xs - 3, lh - 3);
+    const st = STATUS_LABEL[k.status] || '';
+    if (st) {
+      ctx.font = `700 10px ${FONT}`; const w = ctx.measureText(st).width + 10;
+      ctx.fillStyle = c.prac; ctx.beginPath(); rrect(ctx, xs + 3, ly0 + 3, w, 15, 4); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(st, xs + 8, ly0 + 10.5);
     }
-    if (k.text) { ctx.font = `600 11px ${FONT}`; ctx.fillStyle = c.ink; ctx.fillText(k.text, tx, ty); }
+    if (k.text) { ctx.font = `600 11px ${FONT}`; ctx.fillStyle = c.ink; ctx.fillText(k.text, xs + 8, ty); }
   }
 
   // 「註」記號
@@ -257,7 +253,7 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
   const hasCountRow = (mk) => { const ch = getChart(), n = ch && ch.measures ? ch.measures.length : 0; return mk.some((k) => k.kind === 'count' && k.m0 < n); };
   const curHeight = () => {
     const mk = getMarks() || [];
-    return stripHeight(!!(getView() || {}).handMode || mk.some((k) => k.kind === 'hands' && Object.keys(k.map || {}).length), mk.some((k) => k.kind === 'range'), hasCountRow(mk));
+    return stripHeight(mk.some((k) => k.kind === 'range'), hasCountRow(mk));
   };
   const lead = () => stripLead(viewW());
   const totalWidth = ({ tl, view }) => stripContentWidth(viewW(), tl && tl.segs.length ? xAt(tl, tl.totalTicks, view.mode, view.ppb) : 0) * zoom();
@@ -298,11 +294,6 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
         ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, cssH); ctx.stroke(); ctx.setLineDash([]);
       }
     }
-    if (s.view.judge) {
-      const jx = Math.round(cssW * JUDGE_AT) + 0.5;
-      ctx.strokeStyle = colors.acc; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
-      ctx.beginPath(); ctx.moveTo(jx, 0); ctx.lineTo(jx, cssH); ctx.stroke(); ctx.setLineDash([]);
-    }
   }
   // 範圍兩端的位置（螢幕座標），給把手繪製與點擊共用
   function rangeEdges(st, originX) {
@@ -320,7 +311,7 @@ export function createStrip(container, { getChart, getTimeline, getMarks, getVie
     for (const { k, xs, xe } of rangeEdges(st, originX)) {
       if (xe < -10 || xs > cssW + 10) continue;
       for (const x of [xs, xe]) {
-        ctx.fillStyle = k.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+        ctx.fillStyle = rangeColor(k); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
         ctx.beginPath(); rrect(ctx, x - 3, y, 6, h, 3); ctx.fill(); ctx.stroke();
       }
     }

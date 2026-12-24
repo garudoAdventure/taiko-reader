@@ -13,16 +13,15 @@ test('saveChart 後 listSongs 有一筆且 measureCount 正確', async () => {
   assert.equal(songs.length, 1); assert.equal(songs[0].measureCount, 2); assert.equal(songs[0].id, c.id);
   assert.equal((await repo.getChart(c.id)).title, 'a');
 });
-test('deleteSong 刪掉該歌 marks/logs，不影響其他歌', async () => {
+test('deleteSong 刪掉該歌 marks，不影響其他歌', async () => {
   const repo = createRepo(memoryBackend()); const a = mk('a'), b = mk('b');
   await repo.saveChart(a); await repo.saveChart(b);
   for (const s of [a, b]) {
     await repo.putMark({ id: 'm' + s.id, songId: s.id, kind: 'mnote', m: 0, text: 'x' });
-    await repo.addLog({ id: 'l' + s.id, songId: s.id, rangeId: 'r', ok: true });
   }
   await repo.deleteSong(a.id);
-  assert.deepEqual(await repo.listMarks(a.id), []); assert.deepEqual(await repo.listLogs(a.id), []);
-  assert.equal((await repo.listMarks(b.id)).length, 1); assert.equal((await repo.listLogs(b.id)).length, 1);
+  assert.deepEqual(await repo.listMarks(a.id), []);
+  assert.equal((await repo.listMarks(b.id)).length, 1);
   assert.deepEqual((await repo.listSongs()).map((s) => s.id), [b.id]);
   assert.equal(await repo.getChart(a.id), null);
 });
@@ -34,12 +33,4 @@ test('delMark', async () => {
   const repo = createRepo(memoryBackend());
   await repo.putMark({ id: 'x', songId: 's', kind: 'mnote', m: 0, text: '' });
   await repo.delMark('x'); assert.deepEqual(await repo.listMarks('s'), []);
-});
-
-test('delLog 只刪指定的那一筆', async () => {
-  const repo = createRepo(memoryBackend());
-  await repo.addLog({ id: 'l1', songId: 's', rangeId: 'r', ok: true });
-  await repo.addLog({ id: 'l2', songId: 's', rangeId: 'r', ok: false });
-  await repo.delLog('l1');
-  assert.deepEqual((await repo.listLogs('s')).map((l) => l.id), ['l2']);
 });

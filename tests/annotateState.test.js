@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRangeSelect, createSerialUndo, patchMarks, createMarkWriter } from '../src/ui/annotateState.js';
-import { noteItems } from '../src/ui/panels.js';
 import { createUndo } from '../src/model/undo.js';
 
 test('範圍選取：長按後下一次點小節完成，順序自動排好', () => {
@@ -55,27 +54,6 @@ test('patchMarks：沒變回傳原陣列，變動只換該項目', () => {
   assert.equal(next[1].text, '3');
   assert.deepEqual(patchMarks(cur, [a]).map((k) => k.id), ['a']);
   assert.equal(patchMarks(cur, [a, b, { id: 'c' }]).length, 3);
-});
-
-test('noteItems：超出譜面的小節筆記與範圍被標記，並依小節排序', () => {
-  const marks = [
-    { id: 'n9', kind: 'mnote', m: 9, text: 'x' },
-    { id: 'n1', kind: 'mnote', m: 1, text: 'x' },
-    { id: 'r', kind: 'range', m0: 3, m1: 5 },
-    { id: 'rOut', kind: 'range', m0: 2, m1: 12 },
-    { id: 'h', kind: 'hands', m: 0, map: {} },
-  ];
-  const items = noteItems(marks, 8);
-  assert.deepEqual(items.map((i) => i.mark.id), ['n1', 'rOut', 'r', 'n9']);
-  assert.deepEqual(items.map((i) => i.out), [false, true, false, true]);
-});
-
-test('noteItems：同一小節時範圍排在小節筆記前面', () => {
-  const items = noteItems([
-    { id: 'n', kind: 'mnote', m: 2, text: '' },
-    { id: 'r', kind: 'range', m0: 2, m1: 2 },
-  ], 5);
-  assert.deepEqual(items.map((i) => i.mark.id), ['r', 'n']);
 });
 
 test('寫入失敗：本地還原成寫入前的狀態並丟出錯誤', async () => {

@@ -1,6 +1,6 @@
 import { localStamp } from '../model/chart.js';
 
-const COLLS = { songs: 'songs', charts: 'charts', marks: 'marks', logs: 'logs', prefs: 'prefs' };
+const COLLS = { songs: 'songs', charts: 'charts', marks: 'marks', prefs: 'prefs' };
 const clone = (x) => structuredClone(x);
 
 export function memoryBackend(seed = {}) {
@@ -43,13 +43,8 @@ export function createRepo(backend) {
       return saved;
     },
     async deleteSong(id) {
-      const [marks, logs] = await Promise.all([
-        backend.where(COLLS.marks, 'songId', id), backend.where(COLLS.logs, 'songId', id),
-      ]);
-      await Promise.all([
-        ...marks.map((m) => backend.del(COLLS.marks, m.id)),
-        ...logs.map((l) => backend.del(COLLS.logs, l.id)),
-      ]);
+      const marks = await backend.where(COLLS.marks, 'songId', id);
+      await Promise.all(marks.map((m) => backend.del(COLLS.marks, m.id)));
       await backend.del(COLLS.charts, id);
       await backend.del(COLLS.songs, id);
       await backend.del(COLLS.prefs, id);
@@ -62,8 +57,5 @@ export function createRepo(backend) {
     delMark(id) { return backend.del(COLLS.marks, id); },
     // 後端不支援 watch 時回傳 null
     watchMarks(songId, cb, onError) { return backend.watch ? backend.watch(COLLS.marks, 'songId', songId, cb, onError) : null; },
-    listLogs(songId) { return backend.where(COLLS.logs, 'songId', songId); },
-    addLog(log) { return backend.put(COLLS.logs, log.id, log); },
-    delLog(id) { return backend.del(COLLS.logs, id); },
   };
 }

@@ -1,5 +1,5 @@
 import { absTick, xAt } from '../model/timing.js';
-import { rangeSpan } from '../model/annotations.js';
+import { rangeSpan, rangeColor } from '../model/annotations.js';
 import { readColors } from './strip.js';
 
 export const OVERVIEW_H = 46;
@@ -78,7 +78,7 @@ export function drawOverviewBase(ctx, { chart, tl, marks = [], view, W, colors }
     const sp = rangeSpan(tl, k);
     if (!sp) continue;
     const xs = TX(sp.s), xe = TX(sp.e);
-    ctx.fillStyle = k.color; ctx.fillRect(xs, 39, Math.max(xe - xs, 1), 4);
+    ctx.fillStyle = rangeColor(k); ctx.fillRect(xs, 39, Math.max(xe - xs, 1), 4);
   }
 
   // 號碼：寬 > 600 每 10 小節，否則每 20；最後一小節也標。標號處畫白細線

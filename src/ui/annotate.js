@@ -1,4 +1,4 @@
-import { cycleDot, makeMeasureNote, makeRange, makeDivider, makeCount, countNotesIn, COUNT_MAX, noteTicks, countPos, stepNote, countLabel, nextPracticeName, cycleHand, RANGE_COLORS, RANGE_STEP, rangeSpan, rangeFromTicks, rangeLabel } from '../model/annotations.js';
+import { cycleDot, makeMeasureNote, makeRange, makeDivider, makeCount, countNotesIn, COUNT_MAX, noteTicks, countPos, stepNote, countLabel, nextPracticeName, cycleHand, PRIORITIES, PRIORITY_LABEL, PRIORITY_COLOR, priorityOf, RANGE_STEP, rangeSpan, rangeFromTicks, rangeLabel } from '../model/annotations.js';
 import { localStamp } from '../model/chart.js';
 import { createRangeSelect, createMarkWriter } from './annotateState.js';
 import { openDialog } from './dialog.js';
@@ -11,7 +11,6 @@ function el(tag, cls, text, attrs) {
   return n;
 }
 
-const COLOR_NAMES = ['紫', '橘', '綠', '藍', '粉'];
 
 // getMarks/setMarks：閱讀器持有的 marks 陣列；host：放提示與錯誤訊息的容器
 export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks, setMarks, getView, getChart, getTimeline, host }) {
@@ -109,30 +108,29 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     return { label, row };
   }
 
-  async function editRangeDialog(existing, init, { practice = false } = {}) {
+  // 範圍標記一律是練習段（舊資料沒勾練習段的也當成練習段）
+  async function editRangeDialog(existing, init) {
     const tl = getTimeline();
     const body = el('div', 'annot-form');
     let span = existing || init, moved = false;
     const nudger = spanNudger(tl, span, (r) => { span = r; moved = true; preview(r); });
-    const colorRow = el('div', 'annot-colors', null, { role: 'radiogroup', 'aria-label': '顏色' });
-    let color = existing ? existing.color : RANGE_COLORS[0];
-    RANGE_COLORS.forEach((c, i) => {
-      const lab = el('label', 'annot-swatch');
-      const inp = el('input', null, null, { type: 'radio', name: 'annot-color', value: c, 'aria-label': COLOR_NAMES[i] });
-      inp.checked = c === color;
-      inp.addEventListener('change', () => { color = c; });
+    // 優先度（顏色跟著優先度）
+    const prioRow = el('div', 'annot-colors', null, { role: 'radiogroup', 'aria-label': '優先度' });
+    let priority = existing ? priorityOf(existing) : 'mid';
+    prioRow.append(el('span', 'annot-prio-k', '優先度'));
+    for (const p of PRIORITIES) {
+      const lab = el('label', 'annot-swatch annot-prio');
+      const inp = el('input', null, null, { type: 'radio', name: 'annot-prio', value: p });
+      inp.checked = p === priority;
+      inp.addEventListener('change', () => { priority = p; });
       const dot = el('span', 'annot-dot');
-      dot.style.background = c;
-      lab.append(inp, dot);
-      colorRow.append(lab);
-    });
+      dot.style.background = PRIORITY_COLOR[p];
+      lab.append(inp, dot, el('span', null, PRIORITY_LABEL[p]));
+      prioRow.append(lab);
+    }
     const text = el('input', 'annot-input', null, { type: 'text', 'aria-label': '名稱', placeholder: '名稱（可留空）', maxlength: '40' });
-    text.value = existing ? existing.text : practice ? nextPracticeName(getMarks().filter((k) => k.kind === 'range')) : '';
-    const pLab = el('label', 'annot-check');
-    const pChk = el('input', null, null, { type: 'checkbox' });
-    pChk.checked = existing ? !!existing.practice : practice;
-    pLab.append(pChk, el('span', null, '設為練習段'));
-    body.append(nudger.label, nudger.row, colorRow, text, pLab);
+    text.value = existing ? existing.text : nextPracticeName(getMarks().filter((k) => k.kind === 'range'));
+    body.append(nudger.label, nudger.row, prioRow, text);
     const actions = [{ label: '取消', value: null }];
     if (existing) actions.push({ label: '刪除', value: 'del' });
     actions.push({ label: '儲存', value: 'save', primary: true });
@@ -142,14 +140,16 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     try { r = await dialog({ title, body, actions }); } finally { preview(null); }
     if (r === 'del') { if (existing) await safe(commit(existing, null)); return; }
     if (r !== 'save') return;
-    const opts = { color, text: text.value.trim(), practice: pChk.checked };
+    const opts = { priority, text: text.value.trim(), practice: true };
     // 有微調過才寫入拍子位置；舊的整小節範圍沒動就維持原樣
     const pos = moved || !existing ? rangeFromTicks(tl, rangeSpan(tl, span).s, rangeSpan(tl, span).e) : null;
     if (!existing) await safe(commit(null, makeRange(songId, pos.m0, pos.m1, { ...opts, t0: pos.t0, t1: pos.t1 })));
     else {
       const spanChanged = !!pos && !sameSpan(tl, existing, pos);
-      if (spanChanged || existing.color !== opts.color || existing.text !== opts.text || existing.practice !== opts.practice) {
-        await safe(commit(existing, { ...existing, ...opts, ...(spanChanged ? pos : {}), updatedAt: localStamp() }));
+      if (spanChanged || priorityOf(existing) !== opts.priority || existing.text !== opts.text) {
+        // 舊版的 color 欄位存檔時順便拿掉
+        const { color: _oldColor, ...rest } = existing;
+        await safe(commit(existing, { ...rest, ...opts, ...(spanChanged ? pos : {}), updatedAt: localStamp() }));
       }
     }
   }
@@ -232,7 +232,7 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     endDragWatch();
     const r = dragRange;
     dragRange = null;
-    if (r) setTimeout(() => (r.count ? countDialog(null, r.range) : editRangeDialog(null, r.range, { practice: r.practice })), 0);
+    if (r) setTimeout(() => (r.count ? countDialog(null, r.range) : editRangeDialog(null, r.range)), 0);
   }
   function onDragCancel() { endDragWatch(); dragRange = null; preview(null); }
 
@@ -251,7 +251,7 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
       // 紅藍點工具：只處理點到音符
       if (getView().tool === 'dots') { if (hit.kind === 'note') api.cycleDotAt(hit.m, hit.t); return; }
       if (hit.kind === 'number') editMeasureNote(hit.m);
-      else if (hit.kind === 'note' && getView().handMode) api.cycleHandAt(hit.m, hit.t);
+      else if (hit.kind === 'note') api.cycleHandAt(hit.m, hit.t); // 手順列永遠顯示，點音符即可標 L／R
     },
     handleLongPress(hit) {
       if (dialogOpen || sel.isActive() || !hit || (hit.kind !== 'number' && hit.kind !== 'lane')) return;
@@ -262,7 +262,7 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     },
     handleDragNumbers(range) {
       if (dialogOpen || sel.isActive()) return;
-      dragRange = { range, practice: false };
+      dragRange = { range };
       preview(range);
       if (!dragWait) {
         dragWait = true;
@@ -284,16 +284,14 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
       const doc = cycleDot(before, songId, m, t);
       return safe(commit(before, Object.keys(doc.map).length ? doc : null));
     },
-    editMeasureNote,
     editRange(id) {
       const r = find(id);
       if (r && r.kind === 'range') return editRangeDialog(r);
     },
-    // 練習段模式：在軌道上拖曳（手機也可），放開後開對話框，預設勾選練習段並帶預設名稱
+    // 練習段模式：在軌道上拖曳（手機也可），放開後開對話框，帶預設名稱
     handleDragPractice(range) {
       if (dialogOpen || sel.isActive()) return;
       api.handleDragNumbers(range);
-      dragRange.practice = true;
     },
     // 數字模式：在軌道上拖過一段，放開後開對話框；點括號＝編輯
     handleDragCount(range) {
@@ -336,7 +334,18 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
       if (!r || r.kind !== 'range' || r.status === status) return Promise.resolve();
       return safe(commit(r, { ...r, status, updatedAt: localStamp() }));
     },
-    removeMark(id) { const k = find(id); return k ? safe(commit(k, null)) : Promise.resolve(); },
+    setPriority(id, priority) {
+      const r = find(id);
+      if (!r || r.kind !== 'range' || !PRIORITIES.includes(priority) || priorityOf(r) === priority) return Promise.resolve();
+      const { color: _oldColor, ...rest } = r;
+      return safe(commit(r, { ...rest, priority, updatedAt: localStamp() }));
+    },
+    rename(id, text) {
+      const r = find(id);
+      const t = String(text || '').trim().slice(0, 40);
+      if (!r || r.kind !== 'range' || (r.text || '') === t) return Promise.resolve();
+      return safe(commit(r, { ...r, text: t, updatedAt: localStamp() }));
+    },
     showError: reportError,
     showText: (text) => showMsg(text, { error: true }),
     destroy() { cancelSelect(); clearTimeout(msgTimer); endDragWatch(); msgBar.remove(); },

@@ -1,13 +1,15 @@
 // 本機能力：資料與原圖存在這台裝置的 IndexedDB
 const DB_NAME = 'taiko-reader';
-const STORES = ['songs', 'charts', 'marks', 'logs', 'prefs', 'assets'];
+const STORES = ['songs', 'charts', 'marks', 'prefs', 'assets'];
 const clone = (x) => structuredClone(x);
 
 function openDb(idb = globalThis.indexedDB) {
   return new Promise((resolve, reject) => {
-    const req = idb.open(DB_NAME, 2); // v2：加 prefs
+    const req = idb.open(DB_NAME, 3); // v2：加 prefs；v3：移除練習紀錄 logs
     req.onupgradeneeded = () => {
-      for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s);
+      const db = req.result;
+      for (const s of STORES) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s);
+      if (db.objectStoreNames.contains('logs')) db.deleteObjectStore('logs');
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);

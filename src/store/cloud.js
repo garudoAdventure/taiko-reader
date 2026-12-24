@@ -2,7 +2,7 @@
 // 原圖不上傳，仍存在各自裝置（local.js）。
 const V = '10.12.2';
 const BASE = `https://www.gstatic.com/firebasejs/${V}/`;
-export const SYNC_COLLS = ['songs', 'charts', 'marks', 'logs', 'prefs'];
+export const SYNC_COLLS = ['songs', 'charts', 'marks', 'prefs'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 寫入：本機快取立即生效；離線時伺服器確認可能要等很久，所以最多等 1 秒就當作完成（被拒絕的話 1 秒內會丟錯）
@@ -91,7 +91,6 @@ export async function createCloud(config) {
     signInGoogle() { return auth.signInWithPopup(a, new auth.GoogleAuthProvider()); },
     signInEmail(email, pw) { return auth.signInWithEmailAndPassword(a, email, pw); },
     signUpEmail(email, pw) { return auth.createUserWithEmailAndPassword(a, email, pw); },
-    resetPassword(email) { return auth.sendPasswordResetEmail(a, email); },
     signOut() { return auth.signOut(a); },
     backend(uid) { return firestoreBackend(fs, db, uid); },
   };

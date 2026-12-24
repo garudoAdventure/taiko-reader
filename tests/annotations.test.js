@@ -1,15 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  RANGE_COLORS, STATUSES, makeMeasureNote, makeRange, cycleHand, pruneHands,
-  clampRanges, filterPractice, makeLog, summarizeLogs, historyOf, isRetractable,
+  PRIORITIES, PRIORITY_COLOR, priorityOf, rangeColor, STATUSES, makeMeasureNote, makeRange, cycleHand, pruneHands,
+  clampRanges, sortPractice, practicePreview,
 } from '../src/model/annotations.js';
 
 const mkChart = (measures) => ({ measures });
 const m = (notes, grid = 4) => ({ beats: 4, grid, gogo: false, notes });
 
 test('常數', () => {
-  assert.deepEqual(RANGE_COLORS, ['#9b7bff', '#ff8a00', '#2fbf71', '#3fa7ff', '#ff5fa2']);
+  assert.deepEqual(PRIORITIES, ['high', 'mid', 'low']);
   assert.deepEqual(STATUSES, ['todo', 'doing', 'done']);
 });
 
@@ -24,7 +24,12 @@ test('makeMeasureNote', () => {
 });
 
 test('makeRange 自動排序', () => {
-  const r = makeRange('s', 7, 3, { color: RANGE_COLORS[0], text: 'x', practice: true });
+  const r = makeRange('s', 7, 3, { priority: 'high', text: 'x' });
+  assert.equal(r.priority, 'high');
+  assert.equal('color' in r, false);
+  assert.equal(makeRange('s', 1, 1).priority, 'mid');
+  assert.equal(makeRange('s', 1, 1).practice, true);
+  assert.equal(makeRange('s', 1, 1, { priority: 'zzz' }).priority, 'mid');
   assert.equal(r.m0, 3);
   assert.equal(r.m1, 7);
   assert.equal(r.status, 'todo');
@@ -75,69 +80,34 @@ test('clampRanges', () => {
   assert.equal(out[1].outOfRange, false);
 });
 
-test('filterPractice 篩選並排序', () => {
+test('sortPractice 依位置排序、不改動原陣列；舊資料 practice: false 的範圍也算練習段', () => {
   const rs = [
     { id: 'a', m0: 5, practice: true, status: 'todo' },
     { id: 'b', m0: 1, practice: true, status: 'done' },
     { id: 'c', m0: 3, practice: false, status: 'todo' },
     { id: 'd', m0: 2, practice: true, status: 'todo' },
   ];
-  assert.deepEqual(filterPractice(rs, 'todo').map((r) => r.id), ['d', 'a']);
-  assert.deepEqual(filterPractice(rs, 'all').map((r) => r.id), ['b', 'd', 'a']);
-  assert.deepEqual(filterPractice(rs, 'done').map((r) => r.id), ['b']);
+  assert.deepEqual(sortPractice(rs).map((r) => r.id), ['b', 'd', 'c', 'a']);
+  assert.deepEqual(rs.map((r) => r.id), ['a', 'b', 'c', 'd']);
 });
 
-test('makeLog 與 summarizeLogs', () => {
-  const l = makeLog('s', 'r', true);
-  assert.equal(l.memo, '');
-  assert.equal(l.ok, true);
-  assert.match(l.at, /^\d{4}-\d\d-\d\d \d\d:\d\d$/);
-  const logs = [
-    { rangeId: 'r', ok: true, at: '2026-01-02 10:00' },
-    { rangeId: 'r', ok: false, at: '2026-01-03 09:00' },
-    { rangeId: 'x', ok: true, at: '2027-01-01 09:00' },
-    { rangeId: 'r', ok: true, at: '2026-01-01 10:00' },
+test('sortPractice：優先度高的在前（沒有優先度的舊資料當「中」），同優先度依位置', () => {
+  const rs = [
+    { id: 'low', m0: 1, practice: true, status: 'todo', priority: 'low' },
+    { id: 'old', m0: 9, practice: true, status: 'todo', color: '#9b7bff' },
+    { id: 'high2', m0: 8, practice: true, status: 'todo', priority: 'high' },
+    { id: 'mid', m0: 2, practice: true, status: 'todo', priority: 'mid' },
+    { id: 'high1', m0: 3, practice: true, status: 'todo', priority: 'high' },
   ];
-  const s = summarizeLogs(logs, 'r');
-  assert.equal(s.count, 3);
-  assert.equal(s.okCount, 2);
-  assert.equal(s.last.at, '2026-01-03 09:00');
-  assert.deepEqual(summarizeLogs([], 'r'), { count: 0, okCount: 0, last: null });
+  assert.deepEqual(sortPractice(rs).map((r) => r.id), ['high1', 'high2', 'mid', 'old', 'low']);
 });
 
-test('historyOf：只取該段、新到舊、同分鐘後加入者在前', () => {
-  const logs = [
-    { id: 'a', rangeId: 'r1', at: '2026-12-01 10:00' },
-    { id: 'b', rangeId: 'r2', at: '2026-12-03 10:00' },
-    { id: 'c', rangeId: 'r1', at: '2026-12-02 09:00' },
-    { id: 'd', rangeId: 'r1', at: '2026-12-02 09:00' },
-  ];
-  assert.deepEqual(historyOf(logs, 'r1').map((l) => l.id), ['d', 'c', 'a']);
-  assert.deepEqual(historyOf(logs, 'none'), []);
-});
-test('isRetractable：5 秒內才可撤銷', () => {
-  assert.equal(isRetractable(1000, 1000), true);
-  assert.equal(isRetractable(1000, 5999), true);
-  assert.equal(isRetractable(1000, 6000), false);
-  assert.equal(isRetractable(1000, 500), false);
-});
-
-test('historyOf／summarizeLogs：同一分鐘以 ts 判斷新舊，與陣列順序無關', () => {
-  const logs = [
-    { id: 'new', rangeId: 'r', at: '2026-12-02 09:00', ts: 2000, ok: false },
-    { id: 'old', rangeId: 'r', at: '2026-12-02 09:00', ts: 1000, ok: true },
-  ];
-  assert.deepEqual(historyOf(logs, 'r').map((l) => l.id), ['new', 'old']);
-  assert.equal(summarizeLogs(logs, 'r').last.id, 'new');
-  assert.equal(summarizeLogs([...logs].reverse(), 'r').last.id, 'new');
-});
-test('historyOf：沒有 ts 的舊紀錄退回用 at；makeLog 附上數字 ts', () => {
-  const logs = [
-    { id: 'a', rangeId: 'r', at: '2026-12-01 10:00' },
-    { id: 'b', rangeId: 'r', at: '2026-12-02 10:00' },
-  ];
-  assert.deepEqual(historyOf(logs, 'r').map((l) => l.id), ['b', 'a']);
-  assert.equal(typeof makeLog('s', 'r', true).ts, 'number');
+test('priorityOf／rangeColor：顏色由優先度決定，舊資料的 color 不算數', () => {
+  assert.equal(priorityOf({ priority: 'low' }), 'low');
+  assert.equal(priorityOf({ color: '#2fbf71' }), 'mid');
+  assert.equal(priorityOf({ priority: 'zzz' }), 'mid');
+  assert.equal(rangeColor({ priority: 'high' }), PRIORITY_COLOR.high);
+  assert.equal(rangeColor({ color: '#9b7bff' }), PRIORITY_COLOR.mid);
 });
 
 // ── 範圍不以小節為單位（16 分音符格）
@@ -273,4 +243,41 @@ test('pruneHands 也能清理紅藍點文件', () => {
   const c = mkChart([m([{ t: 0, type: 'd' }])]);
   const out = pruneHands([{ id: 's-o0', songId: 's', kind: 'dots', m: 0, map: { 0: 'd', 12: 'k' } }], c);
   assert.deepEqual(out.map((d) => d.map), [{ 0: 'd' }]);
+});
+
+test('practicePreview：位置以 tick 計、從範圍起點算；小節之間有小節線', () => {
+  const chart = { measures: [
+    { beats: 4, notes: [{ t: 96, type: 'k' }, { t: 0, type: 'd' }] },
+    { beats: 4, notes: [{ t: 0, type: 'D' }] },
+    { beats: 4, notes: [{ t: 0, type: 'K' }] },
+  ], spans: [] };
+  assert.deepEqual(practicePreview(chart, { m0: 0, m1: 1 }), { start: 0, len: 384, items: [
+    { kind: 'note', type: 'd', x: 0 }, { kind: 'note', type: 'k', x: 96 },
+    { kind: 'bar', x: 192 }, { kind: 'note', type: 'D', x: 192 },
+  ] });
+});
+
+test('practicePreview：t0／t1 只取範圍內（終點不含），長條截到範圍內', () => {
+  const chart = { measures: [
+    { beats: 4, notes: [{ t: 0, type: 'd' }, { t: 48, type: 'k' }, { t: 96, type: 'd' }, { t: 144, type: 'k' }] },
+    { beats: 4, notes: [{ t: 0, type: 'd' }] },
+  ], spans: [
+    { type: 'roll', m0: 0, t0: 0, m1: 0, t1: 60 },
+    { type: 'balloon', m0: 0, t0: 120, m1: 1, t1: 24 },
+    { type: 'bigroll', m0: 1, t0: 48, m1: 1, t1: 96 },
+  ] };
+  const p = practicePreview(chart, { m0: 0, t0: 48, m1: 0, t1: 144 });
+  assert.equal(p.start, 48);
+  assert.equal(p.len, 96);
+  assert.deepEqual(p.items, [
+    { kind: 'note', type: 'k', x: 0 }, { kind: 'note', type: 'd', x: 48 },
+    { kind: 'span', type: 'roll', x: 0, len: 12 }, { kind: 'span', type: 'balloon', x: 72, len: 24 },
+  ]);
+});
+
+test('practicePreview：起點超出譜面回 null，終點超出截到最後一小節', () => {
+  const chart = { measures: [{ beats: 4, notes: [{ t: 0, type: 'd' }] }, { beats: 3, notes: [{ t: 120, type: 'k' }] }] };
+  assert.equal(practicePreview(chart, { m0: 5, m1: 7 }), null);
+  assert.deepEqual(practicePreview(chart, { m0: 1, t0: 0, m1: 9, t1: 12 }), { start: 192, len: 144, items: [{ kind: 'note', type: 'k', x: 120 }] });
+  assert.equal(practicePreview(null, { m0: 0, m1: 0 }), null);
 });
