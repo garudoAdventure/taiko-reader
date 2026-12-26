@@ -1,5 +1,7 @@
 export const TPB = 48;
 export const GRIDS = [4, 6, 8, 12];
+// 每拍 48 tick 切得出的所有格子：辨識 BPM 較慢的小節時可能用到 16、24（選單平常不列）
+export const FINE_GRIDS = [4, 6, 8, 12, 16, 24];
 export const NOTE_CYCLE = [null, 'd', 'k', 'D', 'K'];
 
 const pad = (n) => String(n).padStart(2, '0');

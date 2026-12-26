@@ -1,5 +1,5 @@
 // 單一小節修正：純函式（有單元測試）＋ 修正面板
-import { TPB, GRIDS, measureTicks, cycleNote, getNote } from '../model/chart.js';
+import { TPB, GRIDS, FINE_GRIDS, measureTicks, cycleNote, getNote } from '../model/chart.js';
 import { pruneHands } from '../model/annotations.js';
 
 // ---- 純函式 ----
@@ -173,8 +173,13 @@ export function setBeats(chart, m, beats) {
   return { removedNotes: before - measure.notes.length, removedSpans, movedEvents, droppedEvents };
 }
 
+// 格子選單：平常只列 GRIDS；這個小節辨識出 16／24 格時額外列出目前的值，選單才不會空白
+export function gridOptions(grid) {
+  return GRIDS.includes(grid) || !FINE_GRIDS.includes(grid) ? GRIDS : [...GRIDS, grid];
+}
+
 export function setGrid(chart, m, grid) {
-  if (!chart.measures[m] || !GRIDS.includes(grid)) return false;
+  if (!chart.measures[m] || !FINE_GRIDS.includes(grid)) return false;
   chart.measures[m].grid = grid;
   return true;
 }
@@ -372,7 +377,7 @@ export function openMeasureEditor(host, { chart, m, imageCanvas = null, onChange
       notice = parts.length ? `縮短小節：${parts.join('、')}` : '';
       changed();
     });
-    const fGrid = select(GRIDS.map((g) => [g, `${g * 4} 分`]), me.grid, '格子密度');
+    const fGrid = select(gridOptions(me.grid).map((g) => [g, `${g * 4} 分`]), me.grid, '格子密度');
     fGrid.addEventListener('change', () => { setGrid(chart, cur, Number(fGrid.value)); changed(); });
     const gogoLabel = el('label', 'med-check');
     const gogo = el('input', null, null, { type: 'checkbox' });

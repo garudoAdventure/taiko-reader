@@ -42,3 +42,12 @@ test('空白小節 53、54 沒有音符', () => {
   assert.equal(M(53).notes.length, 0);
   assert.equal(M(54).notes.length, 0);
 });
+
+test('事件：t 在小節內、數值為正；標題大紅字不算標記', () => {
+  assert.ok(result.events.length > 0);
+  for (const e of result.events) {
+    assert.ok(e.t >= 0 && e.t < result.measures[e.m].beats * 48, JSON.stringify(e));
+    for (const f of ['bpm', 'hs']) if (f in e) assert.ok(e[f] > 0, JSON.stringify(e));
+  }
+  assert.ok(!(result.flags[0] || []).includes('marker'));
+});

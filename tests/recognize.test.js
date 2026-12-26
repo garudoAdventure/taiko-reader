@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { decodePNG } from './helpers/png.js';
-import { recognize } from '../src/recognize/index.js';
+import { recognize, mergeEvents } from '../src/recognize/index.js';
 import { findNotes } from '../src/recognize/notes.js';
-import { quantizeMeasure, clampToMeasure, freeTick } from '../src/recognize/quantize.js';
+import { quantizeMeasure, clampToMeasure, freeTick, gridsFor, snapToGrid } from '../src/recognize/quantize.js';
 import { validateChart } from '../src/model/chart.js';
 
 const img = decodePNG(readFileSync(fileURLToPath(new URL('../samples/Extreme_20End_EX_2.png', import.meta.url))));
@@ -171,4 +171,51 @@ test('合成圖：跨行連打沒有接續時，終點收在該行最後一小�
   const r = await recognize(img2);
   assert.equal(r.spans.length, 1);
   assert.deepEqual(r.spans[0], { type: 'roll', m0: 1, t0: 96, m1: 2, t1: 0 });
+});
+
+test('gridsFor：BPM 減半放寬到 24；同 BPM 或更快維持 12；缺 BPM 用預設', () => {
+  assert.deepEqual(gridsFor(166.5, 333), [4, 6, 8, 12, 16, 24]);
+  assert.deepEqual(gridsFor(333, 333), [4, 6, 8, 12]);
+  assert.deepEqual(gridsFor(400, 333), [4, 6, 8, 12]);
+  assert.deepEqual(gridsFor(250, 333), [4, 6, 8, 12]);   // 12×333/250＝15.98，不到 16
+  assert.deepEqual(gridsFor(240, 360), [4, 6, 8, 12, 16]); // 12×1.5＝18
+  assert.deepEqual(gridsFor(undefined, 333), [4, 6, 8, 12]);
+  assert.deepEqual(gridsFor(166.5, undefined), [4, 6, 8, 12]);
+});
+
+test('quantizeMeasure：2 拍小節混合 1/12 與 1/8 拍，給 24 格時位置正確', () => {
+  const xs = [0, 8, 48, 56, 72, 80, 96, 132, 156, 168].map((p) => p / 192);
+  const q = quantizeMeasure(xs, 2, [4, 6, 8, 12, 16, 24]);
+  assert.equal(q.grid, 24);
+  assert.deepEqual(q.ticks, [0, 4, 24, 28, 36, 40, 48, 66, 78, 84]);
+  assert.equal(quantizeMeasure(xs, 2).grid, 8); // 預設格子維持舊行為
+});
+
+test('事件：第 1 小節 BPM300、HS0.75', () => {
+  assert.deepEqual(result.events[0], { m: 0, t: 0, bpm: 300, hs: 0.75 });
+});
+
+test('quantizeMeasure：放寬格子時，十六分的兩顆兩顆選 16 格，不會被 12 格搶走', () => {
+  const xs = [0, 1.02 / 16, 4 / 16, 5.02 / 16].map((b) => b / 2); // 2 拍小節
+  const q = quantizeMeasure(xs, 2, [4, 6, 8, 12, 16, 24]);
+  assert.equal(q.grid, 16);
+  assert.deepEqual(q.ticks, [0, 3, 12, 15]);
+  // 一般格子（沒放寬）維持舊行為：誤差剛好 0.25 仍算通過
+  assert.equal(quantizeMeasure([0, 1 / 16], 1).grid, 4);
+});
+
+test('snapToGrid：依選好的格子對齊並夾在小節內', () => {
+  assert.equal(snapToGrid(0.51, 4, 12), 96);
+  assert.equal(snapToGrid(0.999, 4, 4), 180);
+  assert.equal(snapToGrid(0, 2, 24), 0);
+});
+
+test('mergeEvents：同一位置合併；同欄位數值衝突就捨棄該欄並回報小節', () => {
+  const r = mergeEvents([
+    { m: 0, t: 0, hs: 1 }, { m: 0, t: 0, bpm: 200 },
+    { m: 3, t: 48, bpm: 150 }, { m: 3, t: 48, bpm: 160, hs: 2 },
+    { m: 1, t: 0, hs: 0.5 },
+  ]);
+  assert.deepEqual(r.events, [{ m: 0, t: 0, hs: 1, bpm: 200 }, { m: 1, t: 0, hs: 0.5 }, { m: 3, t: 48, hs: 2 }]);
+  assert.deepEqual(r.conflicts, [3]);
 });

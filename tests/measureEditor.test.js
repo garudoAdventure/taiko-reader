@@ -146,11 +146,13 @@ test('setBeats：縮短小節會移除超出的音符，事件併回開頭，長
   assert.equal(c.measures[0].beats, 0.5);
 });
 
-test('setGrid：只接受 4／6／8／12，音符位置不變', () => {
+test('setGrid：接受 4／6／8／12／16／24，音符位置不變', () => {
   const c = mk();
   setNote(c, 0, 5, 'd');
   assert.equal(setGrid(c, 0, 12), true);
   assert.equal(c.measures[0].grid, 12);
+  assert.equal(setGrid(c, 0, 24), true);
+  assert.equal(c.measures[0].grid, 24);
   assert.equal(setGrid(c, 0, 5), false);
   assert.deepEqual(c.measures[0].notes, [{ t: 5, type: 'd' }]);
 });
@@ -220,4 +222,12 @@ test('setSpanCount：空字串維持原值', () => {
   setSpanCount(sp, '');
   setSpanCount(sp, '  ');
   assert.equal(sp.count, 7);
+});
+
+import { gridOptions } from '../src/ui/measureEditor.js';
+test('gridOptions：平常只列 4／6／8／12；辨識出 16／24 時額外列出目前的值', () => {
+  assert.deepEqual(gridOptions(8), [4, 6, 8, 12]);
+  assert.deepEqual(gridOptions(24), [4, 6, 8, 12, 24]);
+  assert.deepEqual(gridOptions(16), [4, 6, 8, 12, 16]);
+  assert.deepEqual(gridOptions(5), [4, 6, 8, 12]);
 });

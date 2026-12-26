@@ -146,3 +146,45 @@ test('replaceNotes：只換音符相關欄位，其餘沿用原本的譜', () =>
   assert.deepEqual([before, after], [1, 1]);
   assert.equal(old.measures[0].notes[0].type, 'd');
 });
+
+test('withStartEvent：有辨識事件時沿用，第 1 小節有 BPM 不加 nobpm、沒 HS 補 1', () => {
+  const d = createChart();
+  d.measures = [{ beats: 4, grid: 4, gogo: false, notes: [] }, { beats: 2, grid: 24, gogo: false, notes: [] }];
+  d.events = [{ m: 0, t: 0, bpm: 333 }, { m: 1, t: 0, bpm: 166.5, hs: 0.75 }];
+  const out = withStartEvent(d);
+  assert.deepEqual(out.events, [{ m: 0, t: 0, bpm: 333, hs: 1 }, { m: 1, t: 0, bpm: 166.5, hs: 0.75 }]);
+  assert.ok(!(out.flags[0] || []).includes('nobpm'));
+  assert.deepEqual(validateChart(out), []);
+  assert.deepEqual(d.events[0], { m: 0, t: 0, bpm: 333 }); // 不改動原稿
+});
+
+test('withStartEvent：辨識事件沒有第 1 小節開頭的 → 補上 HS 1 並標記缺 BPM', () => {
+  const d = createChart();
+  d.measures = [{ beats: 4, grid: 4, gogo: false, notes: [] }, { beats: 4, grid: 4, gogo: false, notes: [] }];
+  d.events = [{ m: 1, t: 0, hs: 2 }];
+  const out = withStartEvent(d);
+  assert.deepEqual(out.events, [{ m: 0, t: 0, hs: 1 }, { m: 1, t: 0, hs: 2 }]);
+  assert.deepEqual(out.flags[0], ['nobpm']);
+});
+
+test('replaceNotes：有讀到事件就換新的（第 1 小節沒讀到的沿用原本的）；完全沒讀到就沿用原本的', () => {
+  const old = createChart();
+  old.measures = [{ beats: 4, grid: 4, gogo: false, notes: [] }];
+  old.events = [{ m: 0, t: 0, bpm: 150, hs: 1.5 }, { m: 0, t: 96, hs: 2 }];
+  const mk = (events) => ({ measures: old.measures, spans: [], flags: {}, events });
+  const src = { assetId: null, width: 10, height: 10, boxes: [] };
+  assert.deepEqual(replaceNotes(old, mk([{ m: 0, t: 0, bpm: 200 }]), src).draft.events, [{ m: 0, t: 0, bpm: 200, hs: 1.5 }]);
+  assert.deepEqual(replaceNotes(old, mk([{ m: 0, t: 48, hs: 3 }]), src).draft.events, [{ m: 0, t: 0, bpm: 150, hs: 1.5 }, { m: 0, t: 48, hs: 3 }]);
+  assert.deepEqual(replaceNotes(old, mk([]), src).draft.events, old.events);
+  assert.deepEqual(replaceNotes(old, mk(undefined), src).draft.events, old.events);
+});
+
+test('replaceNotes：有標記讀取失敗時，原本的事件整份保留', () => {
+  const old = createChart();
+  old.measures = [{ beats: 4, grid: 4, gogo: false, notes: [] }];
+  old.events = [{ m: 0, t: 0, bpm: 150, hs: 1.5 }, { m: 0, t: 96, hs: 2 }];
+  const rec = { measures: old.measures, spans: [], flags: { 0: ['marker'] }, events: [{ m: 0, t: 0, bpm: 200 }] };
+  const { draft } = replaceNotes(old, rec, { assetId: null, width: 10, height: 10, boxes: [] });
+  assert.deepEqual(draft.events, old.events);
+  assert.deepEqual(draft.flags, { 0: ['marker'] });
+});

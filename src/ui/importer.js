@@ -13,7 +13,7 @@ const PER_ROW = 4;
 const PPB = 60;
 const CROP_PAD_TOP = 36;
 const CROP_PAD_BOTTOM = 14;
-const FLAG_LABEL = { overlap: '音符重疊', offgrid: '偏離格線', label: '文字讀取不一致', nobpm: '缺 BPM' };
+const FLAG_LABEL = { overlap: '音符重疊', offgrid: '偏離格線', label: '文字讀取不一致', nobpm: '缺 BPM', marker: '標記讀取失敗' };
 
 // ---- 純函式（有單元測試） ----
 
@@ -90,13 +90,19 @@ export function boxesFromSource(source, n) {
   return out;
 }
 
-// 新匯入的譜面還沒有 BPM／HS（要使用者填）：第 1 小節先放 HS 1 並標記缺 BPM；不改動原稿
+// 新匯入：沿用從原圖讀到的 BPM／HS 事件；確保第 1 小節開頭有事件、沒讀到 HS 就放 HS 1，
+// 沒讀到 BPM 才標記缺 BPM（要使用者填）。不改動原稿
 export function withStartEvent(draft) {
   const chart = structuredClone(draft);
   chart.flags ||= {};
-  (chart.flags[0] ||= []);
-  if (!chart.flags[0].includes('nobpm')) chart.flags[0].push('nobpm');
-  chart.events = [{ m: 0, t: 0, hs: 1 }];
+  chart.events = Array.isArray(chart.events) ? chart.events : [];
+  let first = chart.events.find((e) => e.m === 0 && e.t === 0);
+  if (!first) { first = { m: 0, t: 0 }; chart.events.unshift(first); }
+  if (!('hs' in first)) first.hs = 1;
+  if (!(first.bpm > 0)) {
+    (chart.flags[0] ||= []);
+    if (!chart.flags[0].includes('nobpm')) chart.flags[0].push('nobpm');
+  }
   return chart;
 }
 
@@ -173,9 +179,20 @@ async function decodeToCanvas(file) {
   return { canvas, img: ctx.getImageData(0, 0, canvas.width, canvas.height) };
 }
 
-// 重新匯入：沿用原本的譜（id、歌名、難度、BPM／HS 等），只換掉音符相關欄位；回傳新舊小節數
+// 重新匯入：沿用原本的譜（id、歌名、難度等），只換掉音符相關欄位；回傳新舊小節數。
+// BPM／HS：原圖有讀到標記就換成新讀的；完全沒讀到、或有標記讀取失敗時沿用原本的（避免把手動設定清空）
 export function replaceNotes(old, rec, source) {
   const draft = { ...structuredClone(old), measures: rec.measures, spans: rec.spans || [], flags: rec.flags || {}, source };
+  const anyFailed = Object.values(rec.flags || {}).some((f) => f.includes('marker'));
+  if (!anyFailed && Array.isArray(rec.events) && rec.events.length) {
+    // 第 1 小節開頭沒讀到的 BPM／HS 沿用原本的，譜面才不會變成缺 BPM
+    const events = structuredClone(rec.events);
+    const oldFirst = (old.events || []).find((e) => e.m === 0 && e.t === 0) || {};
+    let first = events.find((e) => e.m === 0 && e.t === 0);
+    if (!first) { first = { m: 0, t: 0 }; events.unshift(first); }
+    for (const f of ['bpm', 'hs']) if (!(f in first) && f in oldFirst) first[f] = oldFirst[f];
+    draft.events = events;
+  }
   return { draft, before: old.measures.length, after: rec.measures.length };
 }
 
@@ -290,14 +307,14 @@ export function mountImporter(root, { repo, caps = {}, editSongId, replaceSongId
       const source = { assetId: null, width: sourceCanvas.width, height: sourceCanvas.height, boxes: boxes.map((b) => [b.x0, b.y0, b.x1, b.y1, b.row]) };
       if (original) {
         const r = replaceNotes(original, rec, source);
-        draft = r.draft; // 不經過 withStartEvent：BPM／HS 變化沿用原本的
+        draft = r.draft; // 不經過 withStartEvent：沒讀到標記時 BPM／HS 沿用原本的
         showReview(r.before !== r.after
           ? `小節數和原本不同（原本 ${r.before}、這次 ${r.after}），筆記可能會錯位。確定要換掉就按完成，否則按返回放棄`
           : '已換上新辨識的音符，筆記會保留。檢查後按完成');
         return;
       }
       const base = createChart({ course: 'おに', level: 10 }); // 預設難度おに ★10，可在總覽修改
-      base.measures = rec.measures; base.spans = rec.spans; base.flags = rec.flags;
+      base.measures = rec.measures; base.spans = rec.spans; base.flags = rec.flags; base.events = rec.events || [];
       draft = withStartEvent(base);
       draft.source = source;
       showReview('請填寫歌名與 BPM／HS（難度預設おに ★10）');
