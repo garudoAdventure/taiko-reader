@@ -99,18 +99,6 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
   const lastX = Math.round(mEnd(b)); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(lastX, STRIP.numberRow[1]); ctx.lineTo(lastX, ly1 + 4); ctx.stroke();
 
-  // HS / BPM 標籤
-  ctx.font = `700 10px ${FONT}`; ctx.textAlign = 'left';
-  for (const e of chart.events || []) {
-    if (e.m < a || e.m > b || !chart.measures[e.m]) continue;
-    const ex = X(e.m, Math.min(Math.max(e.t || 0, 0), chart.measures[e.m].beats * TPB));
-    let label = '';
-    if (e.bpm) label += `BPM ${e.bpm}`;
-    if (typeof e.hs === 'number') label += `${label ? ' ' : ''}HS ${e.hs}`;
-    if (!label) continue;
-    ctx.fillStyle = c.acc; ctx.fillText(label, ex + ((e.t || 0) === 0 ? 44 : 4), 9);
-  }
-
   // 連打／大連打／氣球
   for (const s of chart.spans || []) {
     if (s.m1 < a || s.m0 > b || !chart.measures[s.m0] || !chart.measures[s.m1]) continue;

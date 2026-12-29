@@ -146,6 +146,51 @@ export function estimateBeats(boxes) {
   return ws.map((w) => Math.max(1, Math.round((w / m) * 4 * 2) / 2));
 }
 
+// 軌道上緣黑框被拍線穿過處的灰階值與位置（小節框內，排除小節線本身）。
+function borderLines(img, box) {
+  const y = box.y0, out = [];
+  for (let x = Math.ceil(box.x0) + 2; x < box.x1 - 2; x++) {
+    const [r, g, b] = px(img, x, y);
+    if (Math.abs(r - g) > 8 || Math.abs(g - b) > 8 || r < 24 || r >= 240) continue;
+    let e = x;
+    while (e + 1 < box.x1 - 2 && px(img, e + 1, y)[0] === r) e++;
+    out.push({ x: (x + e + 1) / 2, v: r });
+    x = e;
+  }
+  return out;
+}
+
+// 「見た目重視」圖：捲動速度在小節內變化時，拍線改畫成淺灰（一般拍線是深灰），間距跟著音符一起拉長。
+// 淺灰線把小節切成等長的拍數段；每段幾拍取自一般小節（中位寬度＝4 拍）的拍線間距。
+// 段寬不等代表 BPM 在變（見た目重視：像素正比於時間），段寬比一般拍線間距寬就是變慢。
+// 回傳每個小節 null 或 { beats, map(x), widths }：map 把小節內 0–1 的位置換成 0–1 的拍數比例；
+// widths 為各段寬除以一般拍線間距（2 代表那段的 BPM 只有一半）。
+const FAINT = 150;
+export function findWarps(img, boxes) {
+  const lines = boxes.map((b) => borderLines(img, b));
+  const ws = boxes.map((b) => b.x1 - b.x0);
+  const med = median(ws);
+  const segs = boxes
+    .map((b, i) => (Math.abs(ws[i] - med) <= 2 && lines[i].length && lines[i].every((l) => l.v < FAINT) ? lines[i].length + 1 : 0))
+    .filter((n) => n > 0);
+  const perSeg = segs.length ? 4 / median(segs) : null;
+  const ref = segs.length ? med / median(segs) : null;
+  return boxes.map((b, i) => {
+    const faint = lines[i].filter((l) => l.v >= FAINT);
+    if (!perSeg || !faint.length || faint.length < lines[i].length) return null;
+    const knots = [b.x0, ...faint.map((l) => l.x), b.x1];
+    const n = knots.length - 1;
+    const map = (x) => {
+      const p = b.x0 + x * (b.x1 - b.x0);
+      let k = 0;
+      while (k < n - 1 && p >= knots[k + 1]) k++;
+      return (k + (p - knots[k]) / (knots[k + 1] - knots[k])) / n;
+    };
+    const widths = knots.slice(1).map((k, j) => (k - knots[j]) / ref);
+    return { beats: n * perSeg, map, widths };
+  });
+}
+
 // 軌道上緣外側 14px 的底色是否為 GOGO 粉紅（多點取樣，容忍文字）。
 export function detectGogo(img, box) {
   let hit = 0, total = 0;
