@@ -178,9 +178,9 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
     ctx.strokeStyle = c.prac; ctx.lineWidth = 3; ctx.strokeRect(xs + 1.5, ly0 + 1.5, xe - xs - 3, lh - 3);
     const st = STATUS_LABEL[k.status] || '';
     if (st) {
-      ctx.font = `700 10px ${FONT}`; const w = ctx.measureText(st).width + 10;
-      ctx.fillStyle = c.prac; ctx.beginPath(); rrect(ctx, xs + 3, ly0 + 3, w, 15, 4); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.fillText(st, xs + 8, ly0 + 10.5);
+      ctx.font = `700 12px ${FONT}`; const w = ctx.measureText(st).width + 10;
+      ctx.fillStyle = c.prac; ctx.beginPath(); rrect(ctx, xs + 3, ly0 + 3, w, 17, 4); ctx.fill();
+      ctx.fillStyle = '#1b1b1d'; ctx.fillText(st, xs + 8, ly0 + 11.5);
     }
     if (k.text) { ctx.font = `600 11px ${FONT}`; ctx.fillStyle = c.ink; ctx.fillText(k.text, xs + 8, ty); }
   }

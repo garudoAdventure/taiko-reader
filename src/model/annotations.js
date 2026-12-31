@@ -9,7 +9,20 @@ export const PRIORITY_COLOR = { high: '#c62828', mid: '#ff8a00', low: '#2fbf71' 
 export const priorityOf = (k) => (PRIORITIES.includes(k && k.priority) ? k.priority : 'mid');
 export const rangeColor = (k) => PRIORITY_COLOR[priorityOf(k)];
 export const STATUSES = ['todo', 'doing', 'done'];
-export const STATUS_LABEL = { todo: '生疏', doing: '穩定中', done: '已熟練' };
+export const STATUS_LABEL = { todo: '生疏', doing: '穩定', done: '熟練' };
+
+// 每首歌的練習段數量：Map<songId, { total, todo, doing, done }>；沒有練習段的歌不在裡面（狀態不明當「生疏」）
+export function countPractice(marks) {
+  const out = new Map();
+  for (const k of marks || []) {
+    if (!k || k.kind !== 'range') continue;
+    if (!out.has(k.songId)) out.set(k.songId, { total: 0, todo: 0, doing: 0, done: 0 });
+    const n = out.get(k.songId);
+    n.total++;
+    n[STATUSES.includes(k.status) ? k.status : 'todo']++;
+  }
+  return out;
+}
 
 export function makeMeasureNote(songId, m, text) {
   return { id: newId(), songId, kind: 'mnote', m, text, updatedAt: localStamp() };

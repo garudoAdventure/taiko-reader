@@ -13,7 +13,7 @@ function el(tag, cls, text, attrs) {
 
 
 // getMarks/setMarks：閱讀器持有的 marks 陣列；host：放提示與錯誤訊息的容器
-export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks, setMarks, getView, getChart, getTimeline, host }) {
+export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks, setMarks, getView, getChart, getTimeline, host, requestUndo }) {
   const sel = createRangeSelect();
   let dialogOpen = false;
   let hint = null;
@@ -23,8 +23,8 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
   const msgBar = el('div', 'annot-msg', null, { role: 'status', 'aria-live': 'polite' });
   msgBar.hidden = true;
   host.append(msgBar);
-  let msgTimer = 0;
-  function showMsg(text, { cancel, error } = {}) {
+  let msgTimer = 0, undoShown = false; // undoShown：正在顯示「已刪除・復原」
+  function showMsg(text, { cancel, error, undoable } = {}) {
     clearTimeout(msgTimer);
     msgBar.replaceChildren(el('span', 'annot-msg-text', text));
     if (cancel) {
@@ -32,15 +32,21 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
       b.addEventListener('click', cancel);
       msgBar.append(b);
     }
+    if (undoable) {
+      const b = el('button', 'btn', '復原', { type: 'button' });
+      b.addEventListener('click', () => { hideMsg(); requestUndo(); });
+      msgBar.append(b);
+    }
+    undoShown = !!undoable;
     msgBar.classList.toggle('error', !!error);
     msgBar.hidden = false;
     if (!cancel) msgTimer = setTimeout(hideMsg, 6000);
   }
-  function hideMsg() { clearTimeout(msgTimer); msgBar.hidden = true; msgBar.replaceChildren(); }
+  function hideMsg() { clearTimeout(msgTimer); undoShown = false; msgBar.hidden = true; msgBar.replaceChildren(); }
   const reportError = (e) => showMsg(`儲存失敗：${e && e.message ? e.message : e}`, { error: true });
 
   // ── 單一項目寫入（失敗時還原本地，這裡負責顯示錯誤）
-  const writer = createMarkWriter({ repo, getMarks, setMarks, onLocalChange: () => { strip.render(); onChange(); } });
+  const writer = createMarkWriter({ repo, getMarks, setMarks, onLocalChange: () => { if (undoShown) hideMsg(); strip.render(); onChange(); } });
   const find = writer.find;
   async function write(id, doc) {
     try { await writer.write(id, doc); } catch (e) { reportError(e); throw e; }
@@ -134,11 +140,15 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
     const actions = [{ label: '取消', value: null }];
     if (existing) actions.push({ label: '刪除', value: 'del' });
     actions.push({ label: '儲存', value: 'save', primary: true });
-    const title = existing ? '編輯範圍標記' : '新增範圍標記';
+    const title = existing ? '編輯練習段' : '新增練習段';
     preview(span);
     let r;
     try { r = await dialog({ title, body, actions }); } finally { preview(null); }
-    if (r === 'del') { if (existing) await safe(commit(existing, null)); return; }
+    if (r === 'del') {
+      // 之後有別的修改時，「復原」提示會先收掉（見 onLocalChange），不會復原到別的動作
+      if (existing) await safe(commit(existing, null).then(() => showMsg(`已刪除「${existing.text || rangeLabel(existing, getChart())}」`, { undoable: true })));
+      return;
+    }
     if (r !== 'save') return;
     const opts = { priority, text: text.value.trim(), practice: true };
     // 有微調過才寫入拍子位置；舊的整小節範圍沒動就維持原樣
@@ -347,7 +357,6 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
       return safe(commit(r, { ...r, text: t, updatedAt: localStamp() }));
     },
     showError: reportError,
-    showText: (text) => showMsg(text, { error: true }),
     destroy() { cancelSelect(); clearTimeout(msgTimer); endDragWatch(); msgBar.remove(); },
   };
   return api;

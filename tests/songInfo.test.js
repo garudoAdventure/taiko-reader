@@ -1,5 +1,5 @@
 import { test } from 'node:test'; import assert from 'node:assert/strict';
-import { normalizeTags, collectTags, applySongInfo, songInfoProblem, songPriority } from '../src/model/songInfo.js';
+import { normalizeTags, collectTags, applySongInfo, songPriority } from '../src/model/songInfo.js';
 import { createChart } from '../src/model/chart.js';
 import { memoryBackend, createRepo } from '../src/store/repo.js';
 
@@ -16,12 +16,6 @@ test('applySongInfo：空標籤與無難易度會移除欄位', () => {
   assert.equal(songPriority({ priority: 'bad' }), 'mid');
   assert.equal(songPriority({}), 'mid');
   assert.equal(songPriority({ priority: 'low' }), 'low');
-});
-test('songInfoProblem：擋掉不合法的標籤與難易度', () => {
-  assert.equal(songInfoProblem({}), null);
-  assert.ok(songInfoProblem({ tags: 'a' }));
-  assert.ok(songInfoProblem({ tags: [1] }));
-  assert.ok(songInfoProblem({ priority: 'top' }));
 });
 test('setSongInfo 存到譜面與清單、不改更新時間；saveChart 保留標籤', async () => {
   const repo = createRepo(memoryBackend());

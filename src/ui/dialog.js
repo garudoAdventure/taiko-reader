@@ -1,4 +1,4 @@
-// 自製對話框：焦點鎖在框內，Esc／點背景回傳 null
+// 自製對話框：焦點鎖在框內，Esc／點背景回傳 null（改過內容後點背景不關，只提醒）
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const open = new Set();
@@ -25,7 +25,10 @@ export function openDialog({ title, body, actions = [] }) {
     if (body) content.append(body);
     const bar = document.createElement('div');
     bar.className = 'dlg-actions';
-    let done = false;
+    let done = false, dirty = false;
+    const warn = document.createElement('p');
+    warn.className = 'dlg-warn'; warn.hidden = true; warn.setAttribute('role', 'status');
+    warn.textContent = '內容還沒儲存。要放棄請按「取消」。';
     const close = (value) => {
       if (done) return;
       done = true;
@@ -39,7 +42,7 @@ export function openDialog({ title, body, actions = [] }) {
     for (const a of actions) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = a.primary ? 'btn primary' : 'btn';
+      b.className = a.primary ? 'btn primary' : a.danger ? 'btn danger' : 'btn';
       b.textContent = a.label;
       b.addEventListener('click', () => close(a.value));
       bar.append(b);
@@ -54,9 +57,15 @@ export function openDialog({ title, body, actions = [] }) {
       else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
-    backdrop.addEventListener('pointerdown', (e) => { if (e.target === backdrop) close(null); });
+    backdrop.addEventListener('pointerdown', (e) => {
+      if (e.target !== backdrop) return;
+      if (!dirty) { close(null); return; }
+      e.preventDefault(); warn.hidden = false;
+    });
+    content.addEventListener('input', () => { dirty = true; });
+    content.addEventListener('click', (e) => { if (e.target.closest('button')) dirty = true; });
     box.tabIndex = -1;
-    box.append(h, content, bar);
+    box.append(h, content, warn, bar);
     backdrop.append(box);
     document.body.append(backdrop);
     document.addEventListener('keydown', onKey, true);

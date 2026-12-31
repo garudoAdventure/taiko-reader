@@ -1,7 +1,6 @@
 import { openDialog } from './dialog.js';
-import { parseImport, exportSong, resolveImport, importBundle } from '../store/transfer.js';
 import { authErrorMessage } from '../store/cloud.js';
-import { PRIORITIES, PRIORITY_LABEL, PRIORITY_COLOR } from '../model/annotations.js';
+import { PRIORITIES, PRIORITY_LABEL, PRIORITY_COLOR, STATUSES, STATUS_LABEL } from '../model/annotations.js';
 import { normalizeTags, collectTags, songPriority, TAG_MAX } from '../model/songInfo.js';
 
 const READ_TIMEOUT_MS = 10000;
@@ -16,16 +15,46 @@ export function parseRoute(hash) {
   return { name: 'unknown' };
 }
 
-// 先依難易度（易 → 普 → 難，沒設定當普），同難易度依更新時間新到舊、缺時間排最後
+// 排序方式：難易度（prio），或某個練習段狀態的數量（todo／doing／done）
+export const SORT_KEYS = ['prio', ...STATUSES];
+const defaultDesc = (key) => key !== 'prio'; // 難易度預設易 → 難；數量預設多 → 少
+
+// 依選的方式排；同分再依難易度易 → 難，再依更新時間新到舊、缺時間排最後
+// practice：Map<songId, 數量>（見 countPractice）。依數量排時，沒有練習段的歌不管方向一律排最後
 // 更新時間是本地 'YYYY-MM-DD HH:mm'，字串比較即可
-export function sortSongs(songs) {
+export function sortSongs(songs, { key = 'prio', desc = defaultDesc(key), practice = new Map() } = {}) {
+  const prio = (s) => PRIORITIES.indexOf(songPriority(s));
+  const sign = desc ? -1 : 1;
   return [...songs].sort((a, b) => {
-    const d = PRIORITIES.indexOf(songPriority(a)) - PRIORITIES.indexOf(songPriority(b));
-    if (d) return d;
+    if (key !== 'prio') {
+      const m = practice.get(a.id), n = practice.get(b.id);
+      if (!m !== !n) return m ? -1 : 1;
+      if (m && m[key] !== n[key]) return sign * (m[key] - n[key]);
+    }
+    const d = prio(a) - prio(b);
+    if (d) return key === 'prio' ? sign * d : d;
     const x = a.updatedAt || '', y = b.updatedAt || '';
     return x < y ? 1 : x > y ? -1 : 0;
   });
 }
+
+// 標籤篩選：選了多個就要全部都有；沒選＝全部
+export function filterByTags(songs, tags) {
+  const want = [...tags];
+  return want.length ? songs.filter((s) => { const have = normalizeTags(s.tags); return want.every((t) => have.includes(t)); }) : songs;
+}
+
+// 排序方式記在這台裝置；標籤篩選只記到關掉 App 為止（從歌曲回到清單時還在）
+const SORT_STORE = 'taiko-list-sort';
+function loadSort() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SORT_STORE) || 'null');
+    if (v && SORT_KEYS.includes(v.key) && typeof v.desc === 'boolean') return { key: v.key, desc: v.desc };
+  } catch { /* 無法存取 localStorage 時用預設 */ }
+  return { key: 'prio', desc: false };
+}
+function saveSort(v) { try { localStorage.setItem(SORT_STORE, JSON.stringify(v)); } catch { /* 無法存取 localStorage 時略過 */ } }
+const picked = new Set();
 
 const el = (tag, cls, text, attrs) => {
   const n = document.createElement(tag);
@@ -46,13 +75,14 @@ export function withTimeout(promise, ms) {
   return Promise.race([promise, t]).finally(() => clearTimeout(timer));
 }
 
-// downloads.save 失敗時要顯示的字；使用者自己取消（declined）回傳 null＝不顯示
-export function exportErrorMessage(e) {
-  const code = e && e.code;
-  if (code === 'declined') return null;
-  if (code === 'rate_limited') return '請稍候再試';
-  return `匯出失敗：${e && e.message ? e.message : e}`;
-}
+// 工具列圖示（固定字串，不含使用者資料）
+const icon = (inner) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+const CLOUD = '<path d="M7 19a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.5 1.1A4 4 0 0 1 17.5 19z"/>';
+const ICONS = {
+  sort: icon('<path d="M4 7h16M7 12h10M10 17h4"/>'),
+  signIn: icon(`${CLOUD}`),
+  synced: icon(`${CLOUD}<path d="M9.3 14l2 2 3.6-3.8"/>`),
+};
 
 const STATE_TEXT = {
   loading: '載入中…',
@@ -60,6 +90,9 @@ const STATE_TEXT = {
 
 // ctx：{ repo, caps, state }，state 為 'loading'｜'ready'｜'failed'；main.js 在能力到齊後更新 ctx 並呼叫 refresh()
 export function mountSongList(root, ctx, { message = '' } = {}) {
+  let practice = new Map(); // 每首歌的練習段數量
+  let sort = loadSort(), controlsOpen = false;
+  const pracRows = new Map(); // songId → 卡片上顯示長條與數量的區塊
   let alive = true, songs = null, loadError = '', loading = false, notice = message, noticeKind = message ? 'info' : '';
 
   const wrap = el('div', 'songlist');
@@ -67,21 +100,20 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
   const heading = el('h1', 'song-title', '太鼓譜面閱讀器');
   const bNew = button('匯入新譜面', 'primary');
   bNew.addEventListener('click', () => { location.hash = '#import'; });
-  const bBackup = button('匯入備份', '');
-  const fileInput = el('input', 'imp-file', null, { type: 'file', accept: '.json,application/json', 'aria-label': '選擇備份檔', tabindex: '-1' });
-  bBackup.addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', () => {
-    const f = fileInput.files && fileInput.files[0];
-    fileInput.value = '';
-    if (f) importBackup(f);
-  });
   // 雲端同步（只有獨立 App 且設定了 Firebase 才有 ctx.sync）
-  const bSync = button('', 'sync-btn');
+  const bSync = button('', 'bar-btn');
   bSync.addEventListener('click', () => (ctx.sync && ctx.sync.user ? accountDialog() : signInDialog()));
-  bar.append(heading, bNew, bBackup, bSync, fileInput);
+  // 排序・篩選：按下展開工具列下方的面板；選了標籤就在按鈕上顯示數量
+  const bSort = button('', 'bar-btn', { 'aria-expanded': 'false' });
+  const sortCount = el('span', 'bar-count');
+  bSort.innerHTML = ICONS.sort;
+  bSort.append(el('span', 'bar-lbl', '排序・篩選'), sortCount);
+  bSort.addEventListener('click', () => { controlsOpen = !controlsOpen; showControls(); });
+  bar.append(heading, bSort, bSync, bNew);
   const msg = el('p', 'list-msg', '', { role: 'status' });
   const listHost = el('div', 'list-body');
-  wrap.append(bar, msg, listHost);
+  const controls = el('div', 'list-controls');
+  wrap.append(bar, msg, controls, listHost);
   root.replaceChildren(wrap);
 
   const say = (text, kind = 'info') => { notice = text; noticeKind = kind; renderMsg(); };
@@ -100,7 +132,10 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
     const sy = ctx.sync;
     bSync.hidden = !sy || !sy.cloud;
     if (bSync.hidden) return;
-    bSync.textContent = sy.user ? '☁ 已同步' : '☁ 登入同步';
+    const label = sy.user ? '已同步' : '登入同步';
+    bSync.innerHTML = ICONS[sy.user ? 'synced' : 'signIn'];
+    bSync.append(el('span', 'bar-lbl', label));
+    bSync.setAttribute('aria-label', label); // 手機只顯示圖示
     bSync.title = sy.user ? `已登入：${sy.user.email || ''}` : '登入後，手機和電腦的譜面與筆記會自動同步';
   }
 
@@ -111,7 +146,7 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
     const email = el('input', 'annot-input', null, { type: 'email', autocomplete: 'email', 'aria-label': 'Email', placeholder: 'Email' });
     const pw = el('input', 'annot-input', null, { type: 'password', autocomplete: 'current-password', 'aria-label': '密碼', placeholder: '密碼（至少 6 個字元）' });
     body.append(
-      el('p', 'sync-note', '登入後，譜面、筆記、練習紀錄和 HS 設定會在所有登入同一帳號的裝置間自動同步（原圖不同步）。這台裝置原有的資料會併進帳號。'),
+      el('p', 'sync-note', '登入後，譜面、筆記、練習段和 HS 設定會在所有登入同一帳號的裝置間自動同步（原圖不同步）。這台裝置原有的資料會併進帳號。'),
       email, pw,
     );
     const choice = await openDialog({
@@ -151,40 +186,141 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
     closeMenu();
     renderSync();
     renderMsg();
+    renderControls();
     const canWrite = !!ctx.repo;
-    bNew.disabled = !canWrite; bBackup.disabled = !canWrite;
+    bNew.disabled = !canWrite;
     if (!ctx.repo || loadError) { listHost.replaceChildren(); return; }
     if (songs === null) { listHost.replaceChildren(el('p', 'panel-empty', '載入中…')); return; }
     if (!songs.length) { listHost.replaceChildren(el('p', 'panel-empty', '還沒有譜面，按「匯入新譜面」開始')); return; }
+    renderItems();
+  }
+
+  // 面板預設收起；沒有歌就連工具列上的按鈕也不顯示
+  function showControls() {
+    const has = !!ctx.repo && !loadError && !!songs && !!songs.length;
+    bSort.hidden = !has;
+    controls.hidden = !has || !controlsOpen;
+    bSort.classList.toggle('on', !controls.hidden);
+    bSort.setAttribute('aria-expanded', String(!controls.hidden));
+  }
+
+  // 面板內容：排序方式、方向、標籤；沒有任何標籤就只有排序
+  function renderControls() {
+    showControls();
+    if (bSort.hidden) { controls.replaceChildren(); return; }
+    const keyLabel = (k) => (k === 'prio' ? '難易度' : `${STATUS_LABEL[k]}數量`);
+    const sel = el('select', 'btn sort-key', null, { 'aria-label': '排序方式' });
+    for (const k of SORT_KEYS) sel.append(el('option', null, keyLabel(k), { value: k }));
+    sel.value = sort.key;
+    const dir = button('', 'sort-dir');
+    const showState = () => {
+      const [from, to] = sort.key === 'prio' ? [PRIORITY_LABEL.low, PRIORITY_LABEL.high] : ['少', '多'];
+      const text = sort.desc ? `${to} → ${from}` : `${from} → ${to}`;
+      dir.textContent = text;
+      dir.setAttribute('aria-label', `排序方向：${text}，按下反轉`);
+      const summary = [`${keyLabel(sort.key)} ${text}`, ...picked].join('・');
+      bSort.title = summary;
+      bSort.setAttribute('aria-label', `排序・篩選（目前：${summary}）`);
+      sortCount.textContent = picked.size || '';
+      sortCount.hidden = !picked.size;
+    };
+    const apply = (v) => { sort = v; saveSort(v); showState(); renderItems(); listHost.scrollTop = 0; };
+    sel.addEventListener('change', () => apply({ key: sel.value, desc: defaultDesc(sel.value) }));
+    dir.addEventListener('click', () => apply({ key: sort.key, desc: !sort.desc }));
+    const sortRow = el('div', 'sort-row');
+    sortRow.append(el('span', 'sort-label', '排序'), sel, dir);
+    controls.replaceChildren(sortRow);
+
+    const tags = collectTags(songs);
+    for (const t of [...picked]) if (!tags.includes(t)) picked.delete(t); // 已經沒有歌在用的標籤
+    showState();
+    if (!tags.length) return;
+    const chips = el('div', 'filter-chips', null, { role: 'group', 'aria-label': '依標籤篩選' });
+    for (const t of tags) {
+      const c = el('button', 'tag-chip', t, { type: 'button' });
+      const show = () => { c.classList.toggle('on', picked.has(t)); c.setAttribute('aria-pressed', String(picked.has(t))); };
+      c.addEventListener('click', () => {
+        if (picked.has(t)) picked.delete(t); else picked.add(t);
+        show(); showState(); renderItems(); listHost.scrollTop = 0;
+      });
+      show();
+      chips.append(c);
+    }
+    controls.append(chips);
+  }
+
+  function renderItems() {
+    closeMenu();
+    const shown = sortSongs(filterByTags(songs, picked), { ...sort, practice });
+    if (!shown.length) {
+      pracRows.clear();
+      const clear = button('清除篩選', '');
+      clear.addEventListener('click', () => { picked.clear(); renderControls(); renderItems(); });
+      const box = el('div', 'list-none');
+      box.append(el('p', 'panel-empty', '沒有同時符合這些標籤的歌'), clear);
+      listHost.replaceChildren(box);
+      return;
+    }
     const ul = el('ul', 'song-items');
-    for (const s of sortSongs(songs)) {
+    pracRows.clear();
+    for (const s of shown) {
       const li = el('li', 'song-item');
       const open = el('button', 'song-open', null, { type: 'button' });
       const p = songPriority(s);
       const name = el('span', 'song-name-row');
       const dot = el('span', 'annot-dot song-prio', null, { title: `難易度：${PRIORITY_LABEL[p]}`, 'aria-label': `難易度${PRIORITY_LABEL[p]}`, role: 'img' });
       dot.style.background = PRIORITY_COLOR[p];
-      name.append(dot, el('span', 'song-name', s.title || '（未命名）'));
-      open.append(
-        name,
-        el('span', 'song-meta', [s.course, s.level ? `★${s.level}` : '', `${s.measureCount ?? 0} 小節`, s.updatedAt].filter(Boolean).join('　')),
-      );
-      const tags = normalizeTags(s.tags);
-      if (tags.length) {
-        const row = el('span', 'song-tags');
-        for (const t of tags) row.append(el('span', 'song-tag', t));
-        open.append(row);
-      }
+      // 色點與歌名綁在一起不拆行；標籤接在後面，放不下才換行
+      const title = el('span', 'song-name-main');
+      title.append(dot, el('span', 'song-name', s.title || '（未命名）'));
+      name.append(title, ...normalizeTags(s.tags).map((t) => el('span', 'song-tag', t)));
+      // 難度、星數、小節數、更新時間先不顯示（s.course／level／measureCount／updatedAt 都還在）
+      open.append(name);
+      const prac = el('span', 'song-prac');
+      pracRows.set(s.id, prac);
+      open.append(prac);
       open.addEventListener('click', () => { location.hash = `#song-${s.id}`; });
       const more = button('⋯', 'song-more', { 'aria-label': `「${s.title || '未命名'}」的更多動作`, 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
       more.addEventListener('click', () => toggleMenu(more, s));
       li.append(open, more);
       ul.append(li);
     }
+    renderPractice();
     listHost.replaceChildren(ul);
   }
 
-  // 每首歌的「⋯」選單：標籤與難易度、匯出、刪除
+  // 比例長條＋「■ 熟練 1　■ 穩定 2　□ 生疏 2」，由熟到生；0 的狀態不列，沒有練習段就整塊不顯示
+  function renderPractice() {
+    for (const [id, box] of pracRows) {
+      const n = practice.get(id);
+      box.hidden = !n;
+      if (!n) { box.replaceChildren(); continue; }
+      const shown = [...STATUSES].reverse().filter((st) => n[st]);
+      const bar = el('span', 'song-prac-bar', null, { 'aria-hidden': 'true' });
+      const counts = el('span', 'song-prac-counts');
+      for (const st of shown) {
+        const seg = el('span', `st-${st}`);
+        seg.style.flexGrow = n[st];
+        bar.append(seg);
+        const item = el('span', 'song-prac-st');
+        item.append(el('span', `st-mark st-${st}`, null, { 'aria-hidden': 'true' }), `${STATUS_LABEL[st]} ${n[st]}`);
+        counts.append(item);
+      }
+      box.replaceChildren(bar, counts);
+    }
+  }
+
+  // 數量另外讀，不擋清單；到了只填那一塊（不重畫整個清單，開著的選單不會被關掉），依數量排序時才重排
+  async function loadPractice() {
+    try {
+      const counts = await ctx.repo.practiceCounts();
+      if (!alive) return;
+      practice = counts;
+      if (sort.key !== 'prio' && songs && songs.length && !loadError) renderItems(); else renderPractice();
+    } catch (e) { console.warn('讀取練習段數量失敗', e); }
+  }
+
+  // 每首歌的「⋯」選單：標籤與難易度、刪除
   let menu = null, menuBtn = null;
   function closeMenu() {
     if (!menu) return;
@@ -211,7 +347,6 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
       menu.append(b);
     };
     item('標籤與難易度', '', () => editInfo(s));
-    if (ctx.caps.downloads) item('匯出', '', () => doExport(s));
     item('刪除', 'danger', () => doDelete(s));
     wrap.append(menu);
     const r = btn.getBoundingClientRect();
@@ -292,6 +427,7 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
   async function load() {
     if (!ctx.repo || loading) return;
     loading = true; loadError = '';
+    loadPractice();
     try {
       const list = await withTimeout(ctx.repo.listSongs(), READ_TIMEOUT_MS);
       if (alive) songs = list;
@@ -301,16 +437,9 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
     if (alive) renderList();
   }
 
-  async function doExport(s) {
-    try { await exportSong(ctx.repo, ctx.caps.downloads, s.id); say(`已匯出「${s.title}」`); } catch (e) {
-      const text = exportErrorMessage(e);
-      if (text) say(text, 'error'); else say('');
-    }
-  }
-
   async function doDelete(s) {
-    const body = el('p', null, `確定要刪除「${s.title}」嗎？這首歌的譜面、筆記與練習紀錄都會一起刪掉，無法復原。`);
-    const ok = await openDialog({ title: '刪除歌曲', body, actions: [{ label: '取消', value: false }, { label: '刪除', value: true, primary: true }] });
+    const body = el('p', null, `確定要刪除「${s.title}」嗎？這首歌的譜面、筆記與練習段都會一起刪掉，無法復原。`);
+    const ok = await openDialog({ title: '刪除歌曲', body, actions: [{ label: '取消', value: false }, { label: '刪除', value: true, danger: true }] });
     if (!ok || !alive) return;
     try {
       await ctx.repo.deleteSong(s.id);
@@ -318,31 +447,6 @@ export function mountSongList(root, ctx, { message = '' } = {}) {
       say(`已刪除「${s.title}」`);
     } catch (e) { say(`刪除失敗：${e && e.message ? e.message : e}`, 'error'); }
     if (alive) renderList();
-  }
-
-  async function importBackup(file) {
-    try {
-      const parsed = parseImport(await file.text());
-      if (!parsed.ok) { say(`無法匯入：${parsed.error}`, 'error'); return; }
-      let { data } = parsed;
-      const exists = !!(await ctx.repo.getChart(data.chart.id));
-      let plan = resolveImport(data, exists);
-      if (plan.action === 'ask') {
-        const body = el('p', null, `「${data.chart.title}」已經在清單裡了。要覆蓋現有的內容，還是另存一份？`);
-        const choice = await openDialog({
-          title: '這首歌已存在', body,
-          actions: [{ label: '取消', value: null }, { label: '覆蓋', value: 'overwrite' }, { label: '另存一份', value: 'copy', primary: true }],
-        });
-        plan = resolveImport(data, true, choice);
-      }
-      if (plan.action !== 'write' || !alive) return;
-      data = plan.data;
-      await importBundle(ctx.repo, data);
-      if (!alive) return;
-      songs = await ctx.repo.listSongs();
-      say(`已匯入「${data.chart.title}」`);
-      renderList();
-    } catch (e) { say(`匯入失敗：${e && e.message ? e.message : e}`, 'error'); }
   }
 
   renderList();

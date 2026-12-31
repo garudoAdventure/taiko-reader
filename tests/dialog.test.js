@@ -33,3 +33,21 @@ test('F1：closeAllDialogs 以 null 結案、移除背景與鍵盤監聽', async
   assert.equal(docListeners.size, 0);
   assert.doesNotThrow(() => closeAllDialogs());
 });
+
+test('點背景：沒改過就關閉；改過內容就不關，只顯示提醒', async () => {
+  const press = (backdrop) => backdrop.listeners.pointerdown.forEach((f) => f({ target: backdrop, preventDefault() {} }));
+  const p1 = openDialog({ title: 'a' });
+  press(bodyKids.at(-1));
+  assert.equal(await p1, null);
+
+  const p2 = openDialog({ title: 'b' });
+  const backdrop = bodyKids.at(-1);
+  const [, content, warn] = backdrop.children[0].children;
+  content.listeners.input.forEach((f) => f());
+  assert.equal(warn.hidden, true);
+  press(backdrop);
+  assert.equal(backdrop.removed, false);
+  assert.equal(warn.hidden, false);
+  closeAllDialogs();
+  assert.equal(await p2, null);
+});

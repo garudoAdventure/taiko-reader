@@ -32,10 +32,3 @@ export function applySongInfo(obj, { tags, priority }) {
   if (PRIORITIES.includes(priority)) out.priority = priority; else delete out.priority;
   return out;
 }
-
-// 匯入備份時檢查；回傳錯誤訊息或 null
-export function songInfoProblem(chart) {
-  if (chart.tags !== undefined && (!Array.isArray(chart.tags) || chart.tags.some((t) => typeof t !== 'string'))) return '備份檔的標籤格式不正確';
-  if (chart.priority !== undefined && !PRIORITIES.includes(chart.priority)) return '備份檔的歌曲難易度不正確';
-  return null;
-}

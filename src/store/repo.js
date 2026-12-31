@@ -1,4 +1,5 @@
 import { localStamp } from '../model/chart.js';
+import { countPractice } from '../model/annotations.js';
 import { applySongInfo } from '../model/songInfo.js';
 
 const COLLS = { songs: 'songs', charts: 'charts', marks: 'marks', prefs: 'prefs' };
@@ -40,6 +41,8 @@ export function createRepo(backend) {
   const byUpdated = (a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
   return {
     async listSongs() { return (await backend.all(COLLS.songs)).sort(byUpdated); },
+    // 清單用：每首歌的練習段數量（見 countPractice）
+    async practiceCounts() { return countPractice(await backend.all(COLLS.marks)); },
     getChart(id) { return backend.get(COLLS.charts, id); },
     async saveChart(chart) {
       const saved = { ...chart, updatedAt: localStamp() };

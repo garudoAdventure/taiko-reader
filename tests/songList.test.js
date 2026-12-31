@@ -26,7 +26,7 @@ test('sortSongs 先依難易度易 → 普 → 難（沒設定當普），同難
   assert.deepEqual(sortSongs(a).map((s) => s.id), ['easy', 'mid', 'none', 'hard']);
 });
 
-import { withTimeout, exportErrorMessage } from '../src/ui/songList.js';
+import { withTimeout } from '../src/ui/songList.js';
 
 test('withTimeout：成功回傳值、失敗原樣拋出、逾時拋出 timeout 錯誤', async () => {
   assert.equal(await withTimeout(Promise.resolve(7), 50), 7);
@@ -39,13 +39,6 @@ test('withTimeout：成功回傳值、失敗原樣拋出、逾時拋出 timeout 
   await assert.rejects(withTimeout(slow, 10), (e) => e.timeout === true);
   late(1);
 });
-test('exportErrorMessage：declined 不顯示、rate_limited 請稍候、其他保留原訊息', () => {
-  assert.equal(exportErrorMessage({ code: 'declined' }), null);
-  assert.equal(exportErrorMessage({ code: 'rate_limited', message: 'x' }), '請稍候再試');
-  assert.equal(exportErrorMessage({ code: 'unavailable', message: '壞了' }), '匯出失敗：壞了');
-  assert.equal(exportErrorMessage(new Error('e')), '匯出失敗：e');
-});
-
 import { shouldReroute } from '../src/ui/songList.js';
 test('I1：只有等 repo 的清單在 repo 到時才重跑路由', () => {
   assert.equal(shouldReroute(true, { x: 1 }), true);
@@ -55,4 +48,28 @@ test('I1：只有等 repo 的清單在 repo 到時才重跑路由', () => {
 });
 test('parseRoute：重新匯入', () => {
   assert.deepEqual(parseRoute('#reimport-abc_1'), { name: 'reimport', id: 'abc_1' });
+});
+
+import { filterByTags } from '../src/ui/songList.js';
+
+test('sortSongs 難易度可反向；依狀態數量排序，沒有練習段的一律最後，同分依難易度', () => {
+  const a = [
+    { id: 'none', priority: 'low' }, { id: 'x', priority: 'high' }, { id: 'y', priority: 'low' }, { id: 'z', priority: 'mid' },
+  ];
+  const n = (todo, doing, done) => ({ total: todo + doing + done, todo, doing, done });
+  const practice = new Map([['x', n(1, 0, 3)], ['y', n(1, 2, 0)], ['z', n(4, 1, 0)]]);
+  const ids = (o) => sortSongs(a, { practice, ...o }).map((s) => s.id);
+  assert.deepEqual(ids({ key: 'prio', desc: true }), ['x', 'z', 'none', 'y']);
+  assert.deepEqual(ids({ key: 'todo' }), ['z', 'y', 'x', 'none']);
+  assert.deepEqual(ids({ key: 'todo', desc: false }), ['y', 'x', 'z', 'none']);
+  assert.deepEqual(ids({ key: 'doing' }), ['y', 'z', 'x', 'none']);
+  assert.deepEqual(ids({ key: 'done' }), ['x', 'y', 'z', 'none']);
+});
+test('filterByTags：沒選＝全部，選多個要全部都有', () => {
+  const a = [{ id: 'a', tags: ['連打', '變速'] }, { id: 'b', tags: ['連打'] }, { id: 'c' }];
+  const ids = (t) => filterByTags(a, t).map((s) => s.id);
+  assert.deepEqual(ids([]), ['a', 'b', 'c']);
+  assert.deepEqual(ids(['連打']), ['a', 'b']);
+  assert.deepEqual(ids(new Set(['連打', '變速'])), ['a']);
+  assert.deepEqual(ids(['沒有']), []);
 });

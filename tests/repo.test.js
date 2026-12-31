@@ -34,3 +34,13 @@ test('delMark', async () => {
   await repo.putMark({ id: 'x', songId: 's', kind: 'mnote', m: 0, text: '' });
   await repo.delMark('x'); assert.deepEqual(await repo.listMarks('s'), []);
 });
+test('practiceCounts 依歌曲統計練習段狀態，只算範圍標記，狀態不明當生疏', async () => {
+  const repo = createRepo(memoryBackend());
+  const put = (id, songId, kind, status) => repo.putMark({ id, songId, kind, status });
+  await put('1', 'a', 'range', 'todo'); await put('2', 'a', 'range', 'done'); await put('3', 'a', 'range', undefined);
+  await put('4', 'a', 'mnote'); await put('5', 'b', 'range', 'doing'); await put('6', 'c', 'count');
+  const n = await repo.practiceCounts();
+  assert.deepEqual(n.get('a'), { total: 3, todo: 2, doing: 0, done: 1 });
+  assert.deepEqual(n.get('b'), { total: 1, todo: 0, doing: 1, done: 0 });
+  assert.equal(n.has('c'), false);
+});

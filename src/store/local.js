@@ -84,26 +84,3 @@ export function localAssets(backend) {
     },
   };
 }
-
-// 匯出：手機上能分享檔案就用分享（可存到檔案／雲端硬碟），否則直接下載
-export function localDownloads() {
-  return {
-    async save({ filename, data }) {
-      const type = 'application/json';
-      if (typeof File === 'function' && navigator.canShare && matchMedia('(pointer: coarse)').matches) {
-        const file = new File([data], filename, { type });
-        if (navigator.canShare({ files: [file] })) {
-          try { await navigator.share({ files: [file] }); return; } catch (e) {
-            if (e && e.name === 'AbortError') throw Object.assign(new Error('已取消'), { code: 'declined' });
-            // 分享失敗就改用下載
-          }
-        }
-      }
-      const url = URL.createObjectURL(new Blob([data], { type }));
-      const a = document.createElement('a');
-      a.href = url; a.download = filename;
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-    },
-  };
-}

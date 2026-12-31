@@ -1,5 +1,5 @@
 import { createRepo, memoryBackend } from './store/repo.js';
-import { idbBackend, localAssets, localDownloads } from './store/local.js';
+import { idbBackend, localAssets } from './store/local.js';
 import { createCloud, mergeInto } from './store/cloud.js';
 import { FIREBASE_CONFIG } from './store/firebase-config.js';
 import { mountReader } from './ui/reader.js';
@@ -12,7 +12,7 @@ const app = document.getElementById('app');
 const DEV = new URLSearchParams(location.search).has('dev');
 
 // 共用狀態：能力還沒到之前 repo 是 null，畫面先以清單框架出現
-const ctx = { repo: null, state: 'loading', caps: { assets: null, downloads: null } };
+const ctx = { repo: null, state: 'loading', caps: { assets: null } };
 
 let current = null;   // 目前畫面（都有 destroy）
 let waiting = false;  // 目前顯示的是「等能力」的清單，repo 就緒後要重跑路由
@@ -56,7 +56,7 @@ async function route() {
   if (!chart) { fallBackToList('找不到這首歌，可能已被刪除'); return; }
   if (r.name === 'edit') { show(() => mountImporter(app, { repo: ctx.repo, caps: ctx.caps, editSongId: r.id })); return; }
   if (r.name === 'reimport') { show(() => mountImporter(app, { repo: ctx.repo, caps: ctx.caps, replaceSongId: r.id })); return; }
-  const reader = show(() => mountReader(app, { repo: ctx.repo, songId: r.id, caps: ctx.caps }));
+  const reader = show(() => mountReader(app, { repo: ctx.repo, songId: r.id }));
   if (DEV) {
     window.__reader = reader;
     Object.defineProperty(window, '__strip', { get: () => reader.strip, configurable: true });
@@ -65,7 +65,7 @@ async function route() {
 }
 
 // 能力或 repo 有變：只有「等 repo 的清單」在 repo 到了時才重跑路由；
-// 其他畫面（閱讀器、匯入）不重掛，它們每次用到才讀 ctx.caps（已就地更新）
+// 其他畫面（閱讀器、匯入）不重掛，匯入畫面每次用到才讀 ctx.caps（已就地更新）
 function changed() {
   if (shouldReroute(waiting, ctx.repo)) { route(); return; }
   if (current && current.refresh) current.refresh();
@@ -73,7 +73,7 @@ function changed() {
 
 async function boot() {
   if (DEV) {
-    // 開發模式：記憶體後端＋種子譜面；downloads 沒有，匯出鈕隱藏
+    // 開發模式：記憶體後端＋種子譜面
     const repo = createRepo(memoryBackend());
     try { await repo.saveChart(await (await fetch('tests/fixtures/dev-seed.json')).json()); } catch (e) {
       app.textContent = `無法載入開發用譜面：${e.message}`; return;
@@ -91,7 +91,6 @@ async function boot() {
     ctx.state = 'failed'; ctx.detail = `無法開啟本機資料庫：${e && e.message ? e.message : e}`; changed(); return;
   }
   ctx.caps.assets = localAssets(backend);
-  ctx.caps.downloads = localDownloads();
   if (FIREBASE_CONFIG) await startSync(backend);
   if (!ctx.repo) ctx.repo = createRepo(backend);
   ctx.state = 'ready';

@@ -12,6 +12,9 @@
   --balloon: #f5a623;
   --gogo: #f6c3c3;
   --prac: #ff8a00;
+  --danger: light-dark(#b3261e, #ff8f85);
+  --st-done: light-dark(#1f5fa8, #7db8f2);
+  --st-doing: light-dark(#9cc4ea, #2f5c8c);
 }
 :root[data-theme="light"] { color-scheme: light; }
 /* 鏡像：紅藍互換（閱讀器工具列的「鏡像」開關，不存檔） */
@@ -40,15 +43,24 @@ html, body { height: 100%; overflow-x: hidden; }
 .reader { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .toolbar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); flex: none; }
 .toolbar > * { flex: none; }
-.tb-mid { display: flex; align-items: center; gap: 6px; flex: 1 1 0; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
-.tb-mid > * { flex: none; }
-.toolbar > .song-title, .tb-mid > .song-title { flex: 1 1 120px; min-width: 0; }
+.toolbar > .song-title { flex: 1 1 120px; min-width: 0; }
 .imp-save { flex: 0 1 auto; min-width: 0; margin-left: auto; font-size: 13px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.imp-save.bad { color: #b3261e; }
+.imp-save.bad { color: var(--danger); }
 .song-title { font-size: 15px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu { position: fixed; z-index: 50; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 6px 20px rgb(0 0 0 / .3); }
-.menu-item { border: 0; text-align: left; }
+.menu .menu-item { border: 0; text-align: left; }
+/* 選單裡直接調的數值（HS、縮放） */
+.menu-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 0 2px 12px; font-size: 14px; }
+.menu-row .hs-lbl { min-width: 3em; color: var(--ink); font-size: 14px; }
+.menu-sep { height: 1px; margin: 4px 0; background: var(--line); }
 .btn { min-height: 44px; min-width: 44px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; padding: 4px 12px; font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; }
+/* 閱讀器工具列：手機只留 ←、歌名、播放、編輯、⋯；鏡像改放在「⋯」選單 */
+.back-lbl { margin-left: 4px; }
+@media (max-width: 699px) {
+  .back-lbl, .mirror-btn { display: none; }
+  .reader .toolbar > .song-title { flex-basis: 0; }
+}
+@media (min-width: 700px) { .only-phone { display: none; } }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .btn.play { background: var(--acc); color: #fff; border-color: var(--acc); }
@@ -88,6 +100,7 @@ html, body { height: 100%; overflow-x: hidden; }
 .dlg-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / .5); display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 100; }
 .dlg { background: var(--card); color: var(--ink); border-radius: 12px; padding: 16px; max-width: min(480px, 100%); max-height: 100%; overflow: auto; box-shadow: 0 8px 30px rgb(0 0 0 / .35); }
 .dlg-title { font-size: 17px; margin: 0 0 10px; }
+.dlg-warn { margin: 12px 0 0; padding: 8px 10px; border-radius: 8px; background: #ffe9a8; color: #1b1b1d; font-size: 14px; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 
 /* 筆記 */
@@ -169,7 +182,7 @@ html, body { height: 100%; overflow-x: hidden; }
 .imp-card.cur { border-color: var(--prac); }
 .imp-card canvas { display: block; }
 .imp-foot { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.imp-errors { margin: 0; padding-left: 20px; color: #b3261e; font-size: 14px; }
+.imp-errors { margin: 0; padding-left: 20px; color: var(--danger); font-size: 14px; }
 .imp-errors:empty { display: none; }
 .imp-body > * { flex: none; }
 
@@ -218,18 +231,38 @@ html, body { height: 100%; overflow-x: hidden; }
 .list-msg.error { background: #f6c3c3; }
 .list-msg[hidden] { display: none; }
 .list-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px; }
+.list-controls { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.list-controls[hidden] { display: none; }
+.sort-row { display: flex; align-items: center; gap: 6px; }
+.sort-label { font-size: 14px; color: var(--mute); }
+.sort-key { font-size: 16px; }
+/* 標籤多時橫向捲動，不佔兩行 */
+.filter-chips { display: flex; gap: 6px; overflow-x: auto; margin: 0 -12px; padding: 3px 12px; scrollbar-width: none; }
+.filter-chips .tag-chip { flex: none; min-height: 44px; }
+.list-none { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .song-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .song-item { display: flex; align-items: stretch; gap: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
 .song-open { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 4px 10px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
 .song-open:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .song-name { font-size: 16px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song-meta { font-size: 13px; color: var(--mute); }
-.song-name-row { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
+.song-name-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; max-width: 100%; min-width: 0; }
+.song-name-main { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; margin-right: 2px; }
 .song-prio { width: 12px; height: 12px; }
-.song-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .song-tag, .tag-chip { font-size: 12px; line-height: 1.4; padding: 1px 8px; border-radius: 999px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); }
+.song-prac { display: flex; flex-direction: column; gap: 3px; width: 100%; margin-top: 6px; font-size: 13px; }
+.song-prac[hidden] { display: none; }
+/* 練習段狀態的比例長條：越熟越深，生疏留白（用藍色，避免跟難易度的綠橘紅混淆） */
+.song-prac-bar { display: flex; width: 160px; max-width: 100%; height: 10px; border: 1.5px solid var(--st-done); border-radius: 5px; overflow: hidden; }
+.song-prac-bar > * { flex: 1 1 0; min-width: 0; }
+.song-prac-bar > * + * { border-left: 1.5px solid var(--st-done); }
+.song-prac-counts { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.song-prac-st { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.st-mark { flex: none; width: 10px; height: 10px; border: 1.5px solid var(--st-done); border-radius: 3px; }
+.st-done { background: var(--st-done); }
+.st-doing { background: var(--st-doing); }
 .song-more { flex: none; align-self: center; font-size: 18px; padding: 4px 8px; border-color: transparent; background: transparent; }
-.menu-item.danger { color: #b3261e; }
+.menu-item.danger { color: var(--danger); }
 /* 標籤與難易度對話框 */
 .tag-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag-chip { min-height: 36px; padding: 4px 12px; font: inherit; font-size: 14px; cursor: pointer; }
@@ -237,8 +270,18 @@ html, body { height: 100%; overflow-x: hidden; }
 .tag-chip:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .tag-add { display: flex; gap: 6px; }
 .tag-add .annot-input { flex: 1 1 auto; min-width: 0; }
-.btn.danger { color: #b3261e; border-color: #b3261e; }
+.btn.danger { color: var(--danger); border-color: var(--danger); }
 .songlist .song-title { font-size: 17px; }
+/* 清單工具列：排序・篩選、同步（手機只留圖示） */
+.bar-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.bar-btn[hidden] { display: none; }
+.bar-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--acc); color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
+.bar-count[hidden] { display: none; }
+@media (max-width: 699px) {
+  .bar-btn { padding: 0; }
+  .bar-lbl { display: none; }
+  .bar-count { position: absolute; top: -3px; right: -3px; }
+}
 
 /* 雲端同步 */
 .sync-form { display: grid; gap: 8px; min-width: min(320px, 80vw); }

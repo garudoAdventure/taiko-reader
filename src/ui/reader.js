@@ -6,8 +6,6 @@ import { renderPanel } from './panels.js';
 import { createUndo } from '../model/undo.js';
 import { createAnnotator } from './annotate.js';
 import { createSerialUndo, patchMarks } from './annotateState.js';
-import { exportErrorMessage } from './songList.js';
-import { exportSong } from '../store/transfer.js';
 import { rangeSpan } from '../model/annotations.js';
 
 // 每拍基本寬度（HS 1）；「時間」模式再乘上各段的 HS 與這首歌自己的 HS 倍率
@@ -68,7 +66,7 @@ function iconButton(icon, label, cls, attrs) {
   return b;
 }
 
-export function mountReader(root, { repo, songId, caps = {} }) {
+export function mountReader(root, { repo, songId }) {
   const pref = loadPref();
   let songHs = loadSongHs(songId);
   // 長帶一律照時間比例（'game'）；等寬（'even'）只剩匯入畫面的預覽在用
@@ -80,7 +78,8 @@ export function mountReader(root, { repo, songId, caps = {} }) {
 
   const wrap = el('div', 'reader');
   const bar = el('div', 'toolbar');
-  const back = button('← 返回', 'back', { 'aria-label': '返回歌曲清單' });
+  const back = button('←', 'back', { 'aria-label': '返回歌曲清單' });
+  back.append(el('span', 'back-lbl', '返回'));
   back.addEventListener('click', () => { location.hash = ''; });
   const title = el('h1', 'song-title', '載入中…');
   const hsGrp = el('div', 'seg', null, { role: 'group', 'aria-label': '這首歌的 HS' });
@@ -94,7 +93,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   const bZoomIn = button('＋', 'seg-btn', { 'aria-label': '放大譜面' });
   zoomGrp.append(bZoomOut, zoomLbl, bZoomIn);
   // 鏡像開關（紅藍互換），不存檔
-  const bMirror = button('鏡像', '', { 'aria-pressed': 'false', title: '鏡像：紅藍互換（不存檔，離開這首歌就恢復）' });
+  const bMirror = button('鏡像', 'mirror-btn', { 'aria-pressed': 'false', title: '鏡像：紅藍互換（不存檔，離開這首歌就恢復）' });
   bMirror.addEventListener('click', () => setMirror(!view.mirror));
   const bPlay = button('▶ 播放', 'play', { disabled: '', 'aria-pressed': 'false' });
   const bEdit = iconButton('edit', '編輯', 'btn edit-btn', { disabled: '', 'aria-pressed': 'false' });
@@ -110,12 +109,10 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   editBar.hidden = true;
   editBar.append(bPrac, bDiv, bDots, bCount, el('span', 'edit-sep'), bUndo, bRedo);
   const bMore = button('⋯', '', { 'aria-label': '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
-  // 中間的控制項放進可橫向捲動的群組：標題先縮短（省略號），再不夠就捲動；← 與「編輯」「⋯」固定在兩端、不會被裁掉
-  const mid = el('div', 'tb-mid');
-  mid.append(title, hsGrp, zoomGrp, bMirror, bPlay);
-  bar.append(back, mid, bEdit, bMore);
+  // 放不下時只有標題縮短（省略號）；HS 與縮放收在「⋯」選單，手機的鏡像也在那裡
+  bar.append(back, title, bMirror, bPlay, bEdit, bMore);
 
-  // 「⋯」選單：匯出、編輯譜面
+  // 「⋯」選單：HS 與縮放、鏡像（手機）、編輯譜面、重新匯入
   let menu = null;
   function closeMenu() {
     if (!menu) return;
@@ -129,18 +126,16 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   bMore.addEventListener('click', () => {
     if (menu) { closeMenu(); return; }
     menu = el('div', 'menu', null, { role: 'menu' });
-    // downloads 能力可能晚到：每次開選單才看；沒有就不顯示匯出
-    if (caps.downloads) {
-      const bExport = button('匯出', 'menu-item', { role: 'menuitem' });
-      bExport.addEventListener('click', async () => {
-        closeMenu();
-        try { await exportSong(repo, caps.downloads, songId); } catch (e) {
-          const text = exportErrorMessage(e);
-          if (text && alive && annotator) annotator.showText(text);
-        }
-      });
-      menu.append(bExport);
+    // HS 與縮放直接在選單裡調，按了不關選單
+    for (const [name, grp] of [['HS', hsGrp], ['縮放', zoomGrp]]) {
+      const row = el('div', 'menu-row');
+      row.append(el('span', null, name), grp);
+      menu.append(row);
     }
+    menu.append(el('div', 'menu-sep'));
+    const bMir = button(view.mirror ? '✓ 鏡像' : '鏡像', 'menu-item only-phone', { role: 'menuitemcheckbox', 'aria-checked': String(view.mirror) });
+    bMir.addEventListener('click', () => { closeMenu(); setMirror(!view.mirror); });
+    menu.append(bMir);
     const bEditChart = button('編輯譜面', 'menu-item', { role: 'menuitem' });
     bEditChart.addEventListener('click', () => { closeMenu(); location.hash = `#edit-${songId}`; });
     menu.append(bEditChart);
@@ -201,7 +196,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
   }
 
   function syncToolbar() {
-    hsLbl.textContent = `HS ${songHs.toFixed(1)}`;
+    hsLbl.textContent = songHs.toFixed(1);
     bHsDown.disabled = songHs <= HS_MIN;
     bHsUp.disabled = songHs >= HS_MAX;
     zoomLbl.textContent = `${Math.round(view.scale * 100)}%`;
@@ -382,6 +377,7 @@ export function mountReader(root, { repo, songId, caps = {} }) {
         repo, songId, strip, undo, host: noticeHost, getView: () => view, getChart: () => chart, getTimeline: () => tl,
         getMarks: () => marks, setMarks: (list) => { marks = list; },
         onChange: () => { syncUndo(); syncPanel(); },
+        requestUndo: () => serial.undo(),
       });
       // 播放中所有點擊都不動作；暫停時點號碼＝記錄起點並開筆記
       strip.on('tap', (hit) => {
