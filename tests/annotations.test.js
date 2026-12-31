@@ -123,14 +123,14 @@ test('rangeSpan：舊資料（無 t0/t1）＝整小節；有 t0/t1 照用；起�
   assert.equal(rangeSpan(tl, { m0: 5, m1: 6 }), null);
 });
 
-test('snapRangeTick 吸附到 16 分音符格；rangeFromTicks 正規化且至少一格', () => {
+test('snapRangeTick 吸附到 64 分音符格；rangeFromTicks 正規化，吸到同一格時給 16 分音符長', () => {
   const tl = buildTimeline(chart4());
-  assert.equal(RANGE_STEP, 12);
-  assert.equal(snapRangeTick(tl, 17), 12);
-  assert.equal(snapRangeTick(tl, 19), 24);
+  assert.equal(RANGE_STEP, 3);
+  assert.equal(snapRangeTick(tl, 16), 15);
+  assert.equal(snapRangeTick(tl, 17), 18);
   assert.equal(snapRangeTick(tl, 9999), tl.totalTicks);
-  assert.deepEqual(rangeFromTicks(tl, 250, 50), { m0: 0, t0: 48, m1: 1, t1: 60 });
-  assert.deepEqual(rangeFromTicks(tl, 100, 101), { m0: 0, t0: 96, m1: 0, t1: 108 });
+  assert.deepEqual(rangeFromTicks(tl, 250, 50), { m0: 0, t0: 51, m1: 1, t1: 57 });
+  assert.deepEqual(rangeFromTicks(tl, 100, 100.2), { m0: 0, t0: 99, m1: 0, t1: 111 });
   // 結尾落在小節線上：終點屬於前一小節的尾端
   assert.deepEqual(rangeFromTicks(tl, 48, 192), { m0: 0, t0: 48, m1: 0, t1: 192 });
   // 起點在最尾端：往前退一格
@@ -144,6 +144,14 @@ test('rangeLabel：整小節、對齊拍子、16 分音符位置', () => {
   assert.equal(rangeLabel({ m0: 0, t0: 48, m1: 0, t1: 144 }, c), '第 1 小節第 2–3 拍');
   assert.equal(rangeLabel({ m0: 0, t0: 60, m1: 0, t1: 168 }, c), '第 1 小節第 2¼–4¼ 拍');
   assert.equal(rangeLabel({ m0: 0, t0: 48, m1: 2, t1: 96 }, c), '第 1 小節第 2 拍–第 3 小節第 2 拍');
+});
+
+test('rangeLabel：線放在音符之間時，寫框到的第一格與最後一格', () => {
+  const c = chart4();
+  assert.equal(rangeLabel({ m0: 0, t0: 189, m1: 1, t1: 189 }, c), '第 2 小節');
+  assert.equal(rangeLabel({ m0: 0, t0: 189, m1: 2, t1: 189 }, c), '第 2–3 小節');
+  assert.equal(rangeLabel({ m0: 0, t0: 45, m1: 0, t1: 141 }, c), '第 1 小節第 2–3 拍');
+  assert.equal(rangeLabel({ m0: 0, t0: 3, m1: 0, t1: 9 }, c), '第 1 小節第 1 拍');
 });
 
 import { DIVIDER_STEP, makeDivider, dividerAt, dividerTick, nextPracticeName } from '../src/model/annotations.js';
@@ -229,7 +237,7 @@ test('countLabel：寫出起訖音符的位置', () => {
 });
 
 import { cycleDot } from '../src/model/annotations.js';
-test('cycleDot：紅 → 藍 → 刪除，不改輸入', () => {
+test('cycleDot：紅 → 藍 → 左紅右藍 → 左藍右紅 → 刪除，不改輸入', () => {
   const a = cycleDot(null, 's', 2, 12);
   assert.equal(a.id, 's-o2');
   assert.equal(a.kind, 'dots');
@@ -237,7 +245,11 @@ test('cycleDot：紅 → 藍 → 刪除，不改輸入', () => {
   const b = cycleDot(a, 's', 2, 12);
   assert.deepEqual(b.map, { 12: 'k' });
   assert.deepEqual(a.map, { 12: 'd' });
-  assert.deepEqual(cycleDot(b, 's', 2, 12).map, {});
+  const c = cycleDot(b, 's', 2, 12);
+  assert.deepEqual(c.map, { 12: 'dk' });
+  const d = cycleDot(c, 's', 2, 12);
+  assert.deepEqual(d.map, { 12: 'kd' });
+  assert.deepEqual(cycleDot(d, 's', 2, 12).map, {});
 });
 test('pruneHands 也能清理紅藍點文件', () => {
   const c = mkChart([m([{ t: 0, type: 'd' }])]);
@@ -257,7 +269,7 @@ test('practicePreview：位置以 tick 計、從範圍起點算；小節之間�
   ] });
 });
 
-test('practicePreview：t0／t1 只取範圍內（終點不含），長條截到範圍內', () => {
+test('practicePreview：t0／t1 只取範圍內，壓在起點線與終點線上的都不算；長條截到範圍內', () => {
   const chart = { measures: [
     { beats: 4, notes: [{ t: 0, type: 'd' }, { t: 48, type: 'k' }, { t: 96, type: 'd' }, { t: 144, type: 'k' }] },
     { beats: 4, notes: [{ t: 0, type: 'd' }] },
@@ -270,9 +282,14 @@ test('practicePreview：t0／t1 只取範圍內（終點不含），長條截到
   assert.equal(p.start, 48);
   assert.equal(p.len, 96);
   assert.deepEqual(p.items, [
-    { kind: 'note', type: 'k', x: 0 }, { kind: 'note', type: 'd', x: 48 },
+    { kind: 'note', type: 'd', x: 48 },
     { kind: 'span', type: 'roll', x: 0, len: 12 }, { kind: 'span', type: 'balloon', x: 72, len: 24 },
   ]);
+  // 起點往前一小格就框進去；整首歌最開頭的音符沒辦法再往前，一律算
+  const notes = (r) => practicePreview(chart, r).items.filter((i) => i.kind === 'note').map((i) => i.x);
+  assert.deepEqual(notes({ m0: 0, t0: 45, m1: 0, t1: 147 }), [3, 51, 99]);
+  assert.deepEqual(notes({ m0: 0, t0: 0, m1: 0, t1: 48 }), [0]);
+  assert.deepEqual(notes({ m0: 1, m1: 1 }), []);
 });
 
 test('practicePreview：起點超出譜面回 null，終點超出截到最後一小節', () => {

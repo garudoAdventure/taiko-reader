@@ -122,12 +122,14 @@ export function drawRange(ctx, { chart, tl, marks = [], view, m0, m1, originX = 
     }
   }
 
-  // 紅藍點（一下打掉的音符）：軌道底部、對齊音符的小圓點
+  // 紅藍點（一下打掉的音符）：軌道底部、對齊音符的小圓點。雙色的沿「／」斜切成左上、右下兩半
   for (const k of marks) {
     if (k.kind !== 'dots' || k.m < a || k.m > b) continue;
     for (const [t, v] of Object.entries(k.map || {})) {
-      ctx.fillStyle = v === 'k' ? c.ka : c.don;
-      ctx.beginPath(); ctx.arc(X(k.m, Number(t)), ly1 - 9, 4, 0, Math.PI * 2); ctx.fill();
+      const dx = X(k.m, Number(t)), dy = ly1 - 9, col = (ch) => (ch === 'k' ? c.ka : c.don);
+      ctx.fillStyle = col(v[0]);
+      ctx.beginPath(); ctx.arc(dx, dy, 4, 0, Math.PI * 2); ctx.fill();
+      if (v.length > 1) { ctx.fillStyle = col(v[1]); ctx.beginPath(); ctx.arc(dx, dy, 4, -Math.PI / 4, Math.PI * 3 / 4); ctx.fill(); }
     }
   }
 

@@ -115,4 +115,6 @@ test('紅藍點：每個點多畫一個圓', () => {
   const base = arcs(run());
   const withDot = arcs(run({ marks: [{ id: 's-o0', songId: 's', kind: 'dots', m: 0, map: { [t]: 'd' } }] }));
   assert.equal(withDot, base + 1);
+  // 雙色：底圓加半圓
+  assert.equal(arcs(run({ marks: [{ id: 's-o0', songId: 's', kind: 'dots', m: 0, map: { [t]: 'dk' } }] })), base + 2);
 });

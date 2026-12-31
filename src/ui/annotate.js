@@ -87,7 +87,7 @@ export function createAnnotator({ repo, songId, strip, undo, onChange, getMarks,
   const preview = (r) => { if (strip.setPreview) strip.setPreview(r); };
   const sameSpan = (tl, a, b) => { const x = rangeSpan(tl, a), y = rangeSpan(tl, b); return !!x && !!y && x.s === y.s && x.e === y.e; };
 
-  // 起點／終點各一組「◀ ▶」，一次移動一個 16 分音符格（手機調整範圍長度用）
+  // 起點／終點各一組「◀ ▶」，一次移動一格（64 分音符）（手機調整範圍長度用）
   function spanNudger(tl, init, onMove) {
     const sp = rangeSpan(tl, init) || { s: 0, e: RANGE_STEP };
     let s = sp.s, e = sp.e;

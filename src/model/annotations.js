@@ -28,7 +28,8 @@ export function makeMeasureNote(songId, m, text) {
   return { id: newId(), songId, kind: 'mnote', m, text, updatedAt: localStamp() };
 }
 
-// 範圍：m0／m1 是涵蓋到的小節；t0／t1（選填）是起點與終點在小節內的 tick，終點不含。
+// 範圍：m0／m1 是涵蓋到的小節；t0／t1（選填）是起點與終點在小節內的 tick。
+// 剛好壓在起點線或終點線上的音符都不算在練習段內（見 practicePreview）。
 // 沒有 t0／t1 的舊資料＝整小節（t0＝0、t1＝m1 小節長度）。
 // practice 一律為 true（範圍標記都是練習段；欄位留著給還沒更新的舊版看）
 export function makeRange(songId, a, b, { priority = 'mid', text = '', t0, t1 } = {}) {
@@ -41,7 +42,8 @@ export function makeRange(songId, a, b, { priority = 'mid', text = '', t0, t1 } 
   return r;
 }
 
-export const RANGE_STEP = TPB / 4; // 16 分音符格
+export const RANGE_STEP = TPB / 16; // 拖曳與微調的間格：64 分音符，線才放得進密集的音符之間
+const RANGE_MIN = TPB / 4; // 起訖吸到同一格時給的長度：16 分音符
 
 const measureLen = (tl, m) => (m + 1 < tl.measureTick0.length ? tl.measureTick0[m + 1] : tl.totalTicks) - tl.measureTick0[m];
 
@@ -52,10 +54,10 @@ export function rangeSpan(tl, r) {
   const s = Math.min(tl.measureTick0[r.m0] + (Number.isInteger(r.t0) ? r.t0 : 0), tl.totalTicks);
   const e = r.m1 >= n ? tl.totalTicks
     : Math.min(tl.totalTicks, tl.measureTick0[r.m1] + (Number.isInteger(r.t1) ? r.t1 : measureLen(tl, r.m1)));
-  return e > s ? { s, e } : { s, e: Math.min(tl.totalTicks, s + RANGE_STEP) };
+  return e > s ? { s, e } : { s, e: Math.min(tl.totalTicks, s + RANGE_MIN) };
 }
 
-// 絕對 tick 吸附到所在小節的格子（預設 16 分音符）
+// 絕對 tick 吸附到所在小節的格子（預設 64 分音符）
 export function snapRangeTick(tl, tick, step = RANGE_STEP) {
   const k = Math.min(Math.max(tick, 0), tl.totalTicks);
   if (k >= tl.totalTicks) return tl.totalTicks;
@@ -109,7 +111,7 @@ function spanToPos(tl, s, e) {
   return { m0, t0: s - tl.measureTick0[m0], m1, t1: e - tl.measureTick0[m1] };
 }
 export const countPos = (tl, { s, e }) => spanToPos(tl, s, Math.max(e, s + 1));
-// 數字標記的範圍：兩端各吸附到最近的音符；兩端同一顆時終點＝起點＋1 tick；沒有音符時退回 16 分格
+// 數字標記的範圍：兩端各吸附到最近的音符；兩端同一顆時終點＝起點＋1 tick；沒有音符時退回範圍的格子
 export function countFromTicks(chart, tl, a, b) {
   const ticks = noteTicks(chart, tl);
   if (!ticks.length) return rangeFromTicks(tl, a, b);
@@ -145,11 +147,11 @@ export function nextPracticeName(ranges) {
   return `練習段 ${i}`;
 }
 
-// 兩個絕對 tick（任意順序、未吸附）→ 正規化的 {m0,t0,m1,t1}，至少一格長
+// 兩個絕對 tick（任意順序、未吸附）→ 正規化的 {m0,t0,m1,t1}；吸到同一格時給 16 分音符長
 export function rangeFromTicks(tl, a, b) {
   const total = tl.totalTicks;
   let s = snapRangeTick(tl, Math.min(a, b)), e = snapRangeTick(tl, Math.max(a, b));
-  if (e <= s) { e = Math.min(total, s + RANGE_STEP); if (e <= s) s = Math.max(0, e - RANGE_STEP); }
+  if (e <= s) { e = Math.min(total, s + RANGE_MIN); if (e <= s) s = Math.max(0, e - RANGE_MIN); }
   const m0 = measureAtTick(tl, s), m1 = measureAtTick(tl, e - 1);
   return { m0, t0: s - tl.measureTick0[m0], m1, t1: e - tl.measureTick0[m1] };
 }
@@ -161,17 +163,23 @@ function beatText(x) {
 }
 
 // 顯示用：整小節沿用「第 a–b 小節」。起訖都對齊拍子時寫含頭含尾的拍（第 2–3 拍）；
-// 否則兩端都寫 16 分音符的位置（起點那一格、最後一格），如「第 2¼–3¾ 拍」
+// 否則兩端都寫 16 分音符的位置（起點那一格、最後一格），如「第 2¼–3¾ 拍」。
+// 線放在音符之間時，起訖先往後進到 16 分音符格，寫出來就是框到的第一格與最後一格
 export function rangeLabel(r, chart) {
   const ms = (chart && chart.measures) || [];
   const whole = `第 ${r.m0 + 1}${r.m1 !== r.m0 ? `–${r.m1 + 1}` : ''} 小節`;
   if (!Number.isInteger(r.t0) || !Number.isInteger(r.t1) || !ms[r.m0] || !ms[r.m1]) return whole;
+  const cell = TPB / 4, up = (t) => Math.ceil(t / cell) * cell;
   const len1 = ms[r.m1].beats * TPB;
-  if (r.t0 === 0 && r.t1 >= len1) return whole;
-  const aligned = r.t0 % TPB === 0 && r.t1 % TPB === 0;
-  const b0 = beatText(1 + r.t0 / TPB), b1 = beatText(aligned ? r.t1 / TPB : 1 + (r.t1 - RANGE_STEP) / TPB);
-  if (r.m0 === r.m1) return b0 === b1 ? `第 ${r.m0 + 1} 小節第 ${b0} 拍` : `第 ${r.m0 + 1} 小節第 ${b0}–${b1} 拍`;
-  return `第 ${r.m0 + 1} 小節第 ${b0} 拍–第 ${r.m1 + 1} 小節第 ${b1} 拍`;
+  let m0 = r.m0, t0 = up(r.t0);
+  const t1 = Math.min(up(r.t1), len1);
+  if (m0 < r.m1 && t0 >= ms[m0].beats * TPB) { m0++; t0 = 0; }
+  if (m0 === r.m1 && t0 >= t1) t0 = Math.max(0, t1 - cell);
+  if (t0 === 0 && t1 >= len1) return `第 ${m0 + 1}${r.m1 !== m0 ? `–${r.m1 + 1}` : ''} 小節`;
+  const aligned = t0 % TPB === 0 && t1 % TPB === 0;
+  const b0 = beatText(1 + t0 / TPB), b1 = beatText(aligned ? t1 / TPB : 1 + (t1 - cell) / TPB);
+  if (m0 === r.m1) return b0 === b1 ? `第 ${m0 + 1} 小節第 ${b0} 拍` : `第 ${m0 + 1} 小節第 ${b0}–${b1} 拍`;
+  return `第 ${m0 + 1} 小節第 ${b0} 拍–第 ${r.m1 + 1} 小節第 ${b1} 拍`;
 }
 
 const NEXT_HAND = { L: 'R', R: null };
@@ -185,8 +193,8 @@ export function cycleHand(doc, songId, m, t) {
   return { ...base, map };
 }
 
-// 紅藍點：一下打掉的音符做記號（'d' 紅、'k' 藍）；存法同手順，每小節一筆
-const NEXT_DOT = { d: 'k', k: null };
+// 紅藍點：一下打掉的音符做記號（'d' 紅、'k' 藍、'dk' 左紅右藍、'kd' 左藍右紅）；存法同手順，每小節一筆
+const NEXT_DOT = { d: 'k', k: 'dk', dk: 'kd', kd: null };
 export function cycleDot(doc, songId, m, t) {
   const base = doc ?? { id: `${songId}-o${m}`, songId, kind: 'dots', m, map: {} };
   const map = { ...base.map };
@@ -215,7 +223,8 @@ export function clampRanges(ranges, measureCount) {
 
 // 練習段預覽：範圍內的音符、長條（連打／氣球）與小節線，位置以 tick 計、從範圍起點算起
 // 回傳 { start（範圍起點的絕對 tick）, len, items }；items：{ kind: 'note', type, x } / { kind: 'span', type, x, len } / { kind: 'bar', x }
-// 範圍規則同 rangeSpan：沒有 t0／t1 就是整小節；終點超出譜面截到最後一小節結尾；起點不在譜面內回 null
+// 範圍規則同 rangeSpan：沒有 t0／t1 就是整小節；終點超出譜面截到最後一小節結尾；起點不在譜面內回 null。
+// 壓在起點線或終點線上的音符不算；只有整首歌最開頭例外（線沒辦法再往前移）
 export function practicePreview(chart, r) {
   const ms = (chart && chart.measures) || [];
   const n = ms.length;
@@ -232,14 +241,14 @@ export function practicePreview(chart, r) {
     if (m > r.m0) items.push({ kind: 'bar', x: start[m] - lo });
     for (const x of [...(ms[m].notes || [])].sort((a, b) => a.t - b.t)) {
       const k = abs(m, x.t);
-      if (k >= lo && k < hi) items.push({ kind: 'note', type: x.type, x: k - lo });
+      if ((k > lo || (k === 0 && lo === 0)) && k < hi) items.push({ kind: 'note', type: x.type, x: k - lo });
     }
   }
   // 長條只要跟範圍有重疊就畫，超出範圍的部分截掉
   for (const sp of chart.spans || []) {
     if (!ms[sp.m0] || !ms[sp.m1]) continue;
     const s0 = Math.max(abs(sp.m0, sp.t0), lo), s1 = Math.min(abs(sp.m1, sp.t1), hi);
-    if (s1 > s0 || (s0 === s1 && s0 >= lo && s0 < hi)) items.push({ kind: 'span', type: sp.type, x: s0 - lo, len: s1 - s0 });
+    if (s1 > s0 || (s0 === s1 && s0 > lo && s0 < hi)) items.push({ kind: 'span', type: sp.type, x: s0 - lo, len: s1 - s0 });
   }
   return { start: lo, len: hi - lo, items };
 }

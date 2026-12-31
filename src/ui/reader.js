@@ -101,7 +101,7 @@ export function mountReader(root, { repo, songId }) {
   const tool = (icon, label, title) => iconButton(icon, label, 'tool', { 'aria-pressed': 'false', title });
   const bDiv = tool('divider', '分隔線', '點軌道插入分隔線（32 分音符），點線刪除，拖曳線移動');
   const bPrac = tool('practice', '練習段', '在軌道上拖曳選取，新增練習段');
-  const bDots = tool('dots', '紅藍點', '點音符標紅點／藍點（一下打掉的音符）：紅 → 藍 → 取消');
+  const bDots = tool('dots', '紅藍點', '點音符標紅點／藍點（一下打掉的音符）：紅 → 藍 → 左紅右藍 → 左藍右紅 → 取消');
   const bCount = tool('count', '數字', '在軌道上拖過一段音符，標記共幾顆；點括號可修改');
   const bUndo = iconButton('undo', null, 'btn flat', { disabled: '', 'aria-label': '復原', title: '復原（Ctrl＋Z）' });
   const bRedo = iconButton('redo', null, 'btn flat', { disabled: '', 'aria-label': '重做', title: '重做（Ctrl＋Shift＋Z）' });

@@ -1,5 +1,5 @@
 // 離線用：先拿網路上的最新版，沒網路時用快取（只處理同源 GET）
-const CACHE = 'taiko-reader-v10';
+const CACHE = 'taiko-reader-v11';
 // Firebase SDK（有版本號，不會變）：快取優先，離線也能開啟同步功能。
 // 另外存一份，App 更新換 CACHE 名稱時不會被清掉（清掉後第一次離線開啟會讀不到帳號的資料）
 const SDK_CACHE = 'taiko-reader-sdk';
