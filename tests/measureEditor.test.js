@@ -231,3 +231,15 @@ test('gridOptions：平常只列 4／6／8／12；辨識出 16／24 時額外列
   assert.deepEqual(gridOptions(16), [4, 6, 8, 12, 16]);
   assert.deepEqual(gridOptions(5), [4, 6, 8, 12]);
 });
+
+test('clearMeasureFlags：氣球打數沒填前保留 count 旗標，填好才清除', () => {
+  const c = {
+    measures: [{ beats: 4, grid: 4, notes: [] }], events: [{ m: 0, t: 0, bpm: 120 }],
+    spans: [{ type: 'balloon', m0: 0, t0: 0, m1: 0, t1: 96, count: null }], flags: { 0: ['overlap', 'count'] },
+  };
+  clearMeasureFlags(c, 0);
+  assert.deepEqual(c.flags, { 0: ['count'] });
+  c.spans[0].count = 16;
+  clearMeasureFlags(c, 0);
+  assert.deepEqual(c.flags, {});
+});

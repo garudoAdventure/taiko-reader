@@ -1,5 +1,6 @@
 // 讀軌道上方的變速標記：紅色 HS（例 HS0.75）、藍色 BPM（例 BPM166.5）。只用陣列運算，瀏覽器與 Node 通用。
 // 實測（四張範例圖）：點陣字高 5px，幾乎無抗鋸齒；HS 頂端在軌道上框上方 18px、BPM 在 12px，兩行可上下緊貼。
+// 標記太密時會上下錯開，高的那組再往上 12px（HS 頂端 30px、BPM 24px，見 spdoto_x_2.png 第 13 小節）。
 // 字元間空 1–2 欄，「.」左側可空到 5 欄；不同標記間距遠大於 6 欄。文字左緣＝事件位置 + 1px。
 // 讀錯比沒讀更糟：任何一個字比對不上，該標記就不算，小節列入 failed。
 
@@ -33,7 +34,7 @@ for (const [ch, pat] of Object.entries(GLYPHS)) {
 }
 
 const H = 5;          // 字高
-const ABOVE = 24;     // 在軌道上框上方多少列內找字
+const ABOVE = 32;     // 在軌道上框上方多少列內找字
 const WORD_GAP = 6;   // 空欄超過這個數就是另一個標記
 const SAME_X = 4;     // HS 與 BPM 左緣相差在此之內視為同一位置（文字寬約 20px 以上，不同事件不會這麼近）
 const EMPTY = '0'.repeat(H);
@@ -46,7 +47,7 @@ const COLORS = [
 const NUM = /^\d+(\.\d+)?$/;
 
 // 一條 5 列高的文字帶 → [{ left, text | null }]；text 為 null 表示有字比對不上。
-function readBand(img, y0, is) {
+function readBand(img, y0, is, xa = 0, xb = img.width) {
   const { width, data } = img;
   const col = (x) => {
     let s = '';
@@ -64,7 +65,7 @@ function readBand(img, y0, is) {
     if (c === undefined) word.bad = true; else word.text += c;
     ch = [];
   };
-  for (let x = 0; x < width; x++) {
+  for (let x = xa; x < xb; x++) {
     const s = col(x);
     if (s === EMPTY) { gap++; continue; }
     if (gap > WORD_GAP) {
@@ -76,6 +77,16 @@ function readBand(img, y0, is) {
   }
   if (word) { endChar(); words.push(word); }
   return words.map((w) => ({ left: w.left, text: w.bad ? null : w.text }));
+}
+
+// 氣球圓頭裡的打數（黑字，與標記同一套字形）：cx＝圓頭中心、yc＝軌道中線。讀不出來回傳 null。
+// 實測：數字頂端在中線上方 3px，反鋸齒的角最亮到 54，和圓頭外框一樣暗，所以從外框（中心左 8px）右邊一格開始掃。
+const isInk = (r, g, b) => r < 60 && g < 60 && b < 60;
+export function readCount(img, cx, yc) {
+  const x = Math.round(cx);
+  const words = readBand(img, yc - 3, isInk, Math.max(0, x - 7), Math.min(img.width, x + 13));
+  if (words.length !== 1 || !/^\d+$/.test(words[0].text || '')) return null;
+  return Number(words[0].text) || null;
 }
 
 // 連續正好 H 列含有該色的區段起點（排除標題大字這類較高的文字）。

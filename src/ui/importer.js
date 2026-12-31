@@ -13,7 +13,7 @@ const PER_ROW = 4;
 const PPB = 60;
 const CROP_PAD_TOP = 36;
 const CROP_PAD_BOTTOM = 14;
-const FLAG_LABEL = { overlap: '音符重疊', offgrid: '偏離格線', label: '文字讀取不一致', nobpm: '缺 BPM', marker: '標記讀取失敗' };
+const FLAG_LABEL = { overlap: '音符重疊', offgrid: '偏離格線', label: '文字讀取不一致', nobpm: '缺 BPM', marker: '標記讀取失敗', count: '氣球打數沒讀到' };
 
 // ---- 純函式（有單元測試） ----
 
@@ -243,7 +243,9 @@ export function mountImporter(root, { repo, caps = {}, editSongId, replaceSongId
       const ok = await openDialog({ title: editSongId ? '放棄尚未儲存的修改？' : replaceSongId ? '放棄這次重新匯入？' : '放棄這次匯入？', body: p, actions: [{ label: '繼續編輯', value: 'stay', primary: true }, { label: '放棄', value: 'leave' }] });
       if (ok !== 'leave' || !alive) return;
     }
-    location.hash = '';
+    // 編輯與重新匯入都是從那首歌進來的，返回就回到那首歌
+    const from = editSongId || replaceSongId;
+    location.hash = from ? `#song-${from}` : '';
   });
   const body = el('div', 'imp-body');
   wrap.append(bar, body);

@@ -7,6 +7,7 @@
 //   任何長條終點     = 右端填色右緣 x − 7
 // 掃描範圍向左右各多 12px，圓頭從軌道起點之外開始時才不會被截掉。
 import { classify } from './palette.js';
+import { readCount } from './markers.js';
 
 const REF_LANE = 31;
 const cls = (img, x, y) => {
@@ -85,7 +86,7 @@ export function findNotes(img, box) {
   return out;
 }
 
-// 長條：連打（黃，高 14）、大連打（黃，高 18）、氣球（橘）。回傳 { type, b0, x0, b1, x1 }，
+// 長條：連打（黃，高 14）、大連打（黃，高 18）、氣球（橘）。回傳 { type, b0, x0, b1, x1 }（氣球另有 count，讀不到為 null），
 // b 為小節索引（boxes 的順序），x 為小節內 0–1。跨行時右端碰到軌道盡頭、下一行左端碰到軌道起點即接續。
 export function findSpans(img, boxes) {
   const spans = [];
@@ -97,6 +98,11 @@ export function findSpans(img, boxes) {
     if (x < boxes[idxs[0]].x0 - 3) pick = idxs[0];
     const b = boxes[pick];
     return { b: pick, x: Math.min(1, Math.max(0, (x - b.x0) / (b.x1 - b.x0))) };
+  };
+  const spanOf = (s, end) => {
+    const out = { type: s.type, b0: s.b, x0: s.x, b1: end.b, x1: end.x };
+    if (s.type === 'balloon') out.count = s.count;
+    return out;
   };
   let open = null;
   for (const idxs of [...byRow.values()]) {
@@ -113,7 +119,13 @@ export function findSpans(img, boxes) {
       if (p && p.cls === 'balloon' && r.cls === 'balloon' && r.a - p.e <= 16 * scale) p.e = r.e;
       else merged.push({ ...r });
     }
-    runs = merged.filter((r) => r.e - r.a >= 20 * scale);
+    // 太短的當雜訊；但跨行的長條可能只在行尾露出一小截、或在下一行開頭只剩一小截，要留著
+    runs = merged.filter((r) => {
+      const w = r.e - r.a;
+      if (w >= 20 * scale) return true;
+      if (w < 3 * scale) return false;
+      return (r.a < rowEnd - 3 && r.e >= rowEnd - 3) || (!!open && r.a <= rowStart + 3);
+    });
     let continued = false;
     for (const r of runs) {
       const h = maxHeight(img, r, yc, first.y0, first.y1);
@@ -121,14 +133,18 @@ export function findSpans(img, boxes) {
       const R = (type === 'bigroll' ? 9 : 7) * scale;
       let start;
       if (open && !continued && r.a <= rowStart + 3) { start = open; continued = true; }
-      else start = { type, ...locate(idxs, r.cls === 'balloon' ? r.a + 4 * scale : r.a + R) };
+      else {
+        const cx = r.cls === 'balloon' ? r.a + 4 * scale : r.a + R;
+        start = { type, ...locate(idxs, cx) };
+        if (type === 'balloon') start.count = readCount(img, cx, yc);
+      }
       if (r.e >= rowEnd - 3) { open = start; continue; }
       const end = locate(idxs, r.e - 7 * scale);
-      spans.push({ type: start.type, b0: start.b, x0: start.x, b1: end.b, x1: end.x });
+      spans.push(spanOf(start, end));
       if (start === open) open = null;
     }
     if (open && !continued && !runs.some((r) => r.e >= rowEnd - 3)) {
-      spans.push({ type: open.type, b0: open.b, x0: open.x, b1: idxs[0] - 1, x1: 1 });
+      spans.push(spanOf(open, { b: idxs[0] - 1, x: 1 }));
       open = null;
     }
   }

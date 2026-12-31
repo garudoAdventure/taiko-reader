@@ -123,7 +123,10 @@ export async function recognize(img, onProgress) {
     t1 = Math.min(t1, measures[m1].beats * TPB);
     if (t0 >= measures[m0].beats * TPB && m0 + 1 < measures.length) { m0++; t0 = 0; }
     const out = { type: s.type, m0, t0, m1, t1 };
-    if (s.type === 'balloon') out.count = null;
+    if (s.type === 'balloon') {
+      out.count = s.count;
+      if (s.count === null) addFlag(m0, 'count');
+    }
     return out;
   });
   const merged = mergeEvents(events);

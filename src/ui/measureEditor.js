@@ -184,11 +184,13 @@ export function setGrid(chart, m, grid) {
   return true;
 }
 
-// 修改後清除該小節旗標；「缺 BPM」要等 BPM 補上才會消失
+// 修改後清除該小節旗標；「缺 BPM」要等 BPM 補上、「氣球打數」要等打數填好才會消失
 export function clearMeasureFlags(chart, m) {
   const fl = chart.flags && chart.flags[m];
   if (!fl) return;
-  const keep = fl.filter((f) => f === 'nobpm' && !(chart.events[0] && chart.events[0].bpm > 0));
+  const noBpm = !(chart.events[0] && chart.events[0].bpm > 0);
+  const noCount = (chart.spans || []).some((s) => s.type === 'balloon' && s.m0 === m && !(s.count >= 1));
+  const keep = fl.filter((f) => (f === 'nobpm' && noBpm) || (f === 'count' && noCount));
   if (keep.length) chart.flags[m] = keep; else delete chart.flags[m];
 }
 
@@ -325,7 +327,7 @@ export function openMeasureEditor(host, { chart, m, imageCanvas = null, onChange
     idxs.forEach((i, row) => {
       const sp = chart.spans[i];
       const a = Math.max(0, absOf(chart, sp.m0, sp.t0) - s0), z = Math.min(len, absOf(chart, sp.m1, sp.t1) - s0);
-      const bar2 = el('div', `med-span ${sp.type}`, `${i + 1}．${SPAN_LABEL[sp.type] || sp.type}${sp.type === 'balloon' ? ` ${sp.count}` : ''}${sp.m0 < cur ? ' ◀' : ''}${sp.m1 > cur ? ' ▶' : ''}`, { 'aria-hidden': 'true' });
+      const bar2 = el('div', `med-span ${sp.type}`, `${i + 1}．${SPAN_LABEL[sp.type] || sp.type}${sp.type === 'balloon' ? ` ${sp.count ?? '？'}` : ''}${sp.m0 < cur ? ' ◀' : ''}${sp.m1 > cur ? ' ▶' : ''}`, { 'aria-hidden': 'true' });
       bar2.style.left = `${X(a)}px`; bar2.style.width = `${Math.max(6, X(z) - X(a))}px`; bar2.style.top = `${row * 24}px`;
       spanBox.append(bar2);
     });
@@ -399,7 +401,7 @@ export function openMeasureEditor(host, { chart, m, imageCanvas = null, onChange
       r.append(el('span', 'med-idx', `${i + 1}`), type);
       if (sp.type === 'balloon') {
         const cnt = numInput(sp.count, `長條 ${i + 1} 打數`, { inputmode: 'numeric' });
-        cnt.addEventListener('change', () => { setSpanCount(sp, cnt.value); changed(); });
+        cnt.addEventListener('change', () => { setSpanCount(sp, cnt.value); if (sp.m0 !== cur) clearMeasureFlags(chart, sp.m0); changed(); });
         r.append(labelled('打數', cnt));
       }
       for (const [which, name] of [['start', '起點'], ['end', '終點']]) {

@@ -25,10 +25,10 @@ test('第 3 小節：8 個 d、0 個 k', () => {
 test('第 4 小節沒有音符', () => { assert.equal(result.measures[3].notes.length, 0); });
 test('第 18 小節恰有 1 個 K', () => { assert.equal(count(18, 'K'), 1); });
 
-test('連打 m0 為第 28 小節、氣球 m0 為第 55 小節且 count 為 null', () => {
+test('連打 m0 為第 28 小節、氣球 m0 為第 55 小節且打數讀到 30', () => {
   assert.ok(result.spans.some((s) => s.type === 'roll' && s.m0 === 27));
   const b = result.spans.find((s) => s.type === 'balloon' && s.m0 === 54);
-  assert.ok(b); assert.equal(b.count, null);
+  assert.ok(b); assert.equal(b.count, 30);
   assert.ok(result.spans.some((s) => s.type === 'bigroll'));
 });
 

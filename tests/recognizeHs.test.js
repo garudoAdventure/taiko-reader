@@ -38,7 +38,7 @@ test('第 43 小節：氣球', () => {
   const b = result.spans.find((s) => s.type === 'balloon');
   assert.ok(b);
   assert.equal(b.m0, 42);
-  assert.equal(b.count, null);
+  assert.equal(b.count, 30);
 });
 
 test('第 8 小節最後是大咚＋大咔；第 28 小節是 GOGO', () => {
